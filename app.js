@@ -159,8 +159,9 @@
 
   function renderUnit(unit, activeId) {
     const newlyDead = !unit.alive && game.battle.deathEvents.some((event) => event.unitId === unit.id);
-    const deathClass = newlyDead && !deathAnimationPlayed.has(unit.id) ? " death-fall" : "";
-    if (deathClass) deathAnimationPlayed.add(unit.id);
+    const deathKey = `${game.battle.encounter}:${unit.id}`;
+    const deathClass = newlyDead && !deathAnimationPlayed.has(deathKey) ? " death-fall" : " corpse-static";
+    if (!unit.alive && newlyDead) deathAnimationPlayed.add(deathKey);
     const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
@@ -339,6 +340,12 @@
     document.querySelectorAll(".sprite").forEach((canvas) => {
       const unit = E.unitById(game.battle, canvas.dataset.unit);
       if (unit) drawPixelArt(canvas, unit, unit.id === game.battle.activeId);
+    });
+    document.querySelectorAll(".unit.death-fall").forEach((unit) => {
+      unit.addEventListener("animationend", () => {
+        unit.classList.remove("death-fall");
+        unit.classList.add("corpse-static");
+      }, { once: true });
     });
   }
 

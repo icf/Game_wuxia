@@ -160,6 +160,7 @@ select {
 .unit.boss { width: 88%; height: 88%; border-width: 3px; font-size: clamp(18px,3vw,33px); box-shadow: 3px 4px #202721,0 0 0 3px #732f2b; }
 .unit.active-unit { outline: 3px solid var(--gold); outline-offset: 2px; }
 .unit.dead { opacity: .35; filter: grayscale(1); }
+.unit.corpse-static { transform: translateY(7px) rotate(90deg); opacity: .18; filter: grayscale(1); }
 .unit.death-fall { transform-origin: center bottom; animation: death-fall 420ms steps(5,end) forwards; }
 @keyframes death-fall {
   35% { transform: translateY(-5px); filter: brightness(1.7); }
