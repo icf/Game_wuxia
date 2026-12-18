@@ -1,0 +1,944 @@
+(function (root, factory) {
+  const engine = factory();
+  if (typeof module === "object" && module.exports) module.exports = engine;
+  root.JianghuEngine = engine;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const COLS = 10;
+  const ROWS = 8;
+  const SPEED_BANDS = [
+    { max: 3, ap: 1, label: "缓" },
+    { max: 6, ap: 2, label: "常" },
+    { max: Infinity, ap: 3, label: "疾" },
+  ];
+
+  const WEAPONS = {
+    greatblade: { name: "玄铁重刀", type: "heavy", speed: -2, power: 22, range: 1, move: 3 },
+    ironstaff: { name: "熟铁长棍", type: "staff", speed: -1, power: 15, range: 2, move: 3 },
+    sword: { name: "青锋剑", type: "blade", speed: 0, power: 16, range: 1, move: 3 },
+    twinblades: { name: "雁翎双刀", type: "blade", speed: 1, power: 14, range: 1, move: 3 },
+    staff: { name: "乌木长棍", type: "staff", speed: -1, power: 15, range: 2, move: 3 },
+    spear: { name: "红缨枪", type: "staff", speed: 0, power: 16, range: 2, move: 3 },
+    darts: { name: "飞蝗石", type: "darts", speed: 0, power: 12, range: 4, move: 3 },
+    shortblades: { name: "袖中短刃", type: "blade", speed: 0, power: 14, range: 1, move: 3 },
+  };
+
+  const ACCESSORIES = {
+    none: { name: "无", armor: 0, qi: 0, move: 0 },
+    feather: { name: "踏风结", armor: 0, qi: 0, move: 1 },
+    jade: { name: "护心玉", armor: 1, qi: 0, move: 0 },
+    bead: { name: "凝气珠", armor: 0, qi: 1, move: 0 },
+  };
+
+  const SKILLS = {
+    iron_break: {
+      name: "断岳", short: "断岳", cost: 2, qi: 0, type: "attack", damage: 29, range: 1,
+      weapons: ["heavy"], description: "重击并破除护甲，适合正面破阵。",
+      effect: "break",
+    },
+    heavy_throw: {
+      name: "掷铁", short: "掷铁", cost: 2, qi: 0, type: "attack", damage: 25, range: 4,
+      weapons: ["heavy"], description: "投出重兵器；需走到落点拾回。",
+      effect: "throw",
+    },
+    lunge: {
+      name: "追风刺", short: "追风刺", cost: 1, qi: 1, type: "attack", damage: 18, range: 2,
+      weapons: ["blade"], description: "攻击两格内目标，突进至其身前。",
+      effect: "lunge",
+    },
+    crescent: {
+      name: "回雪斩", short: "回雪斩", cost: 2, qi: 0, type: "area", damage: 17, range: 1,
+      weapons: ["blade"], description: "斩击周身一格内的全部敌人。",
+      effect: "sweep",
+    },
+    staff_sweep: {
+      name: "横江", short: "横江", cost: 1, qi: 0, type: "attack", damage: 16, range: 2,
+      weapons: ["staff"], description: "长棍击打并震退目标。",
+      effect: "push",
+    },
+    dart_barrage: {
+      name: "流星赶月", short: "流星赶月", cost: 2, qi: 0, type: "attack", damage: 27, range: 5,
+      weapons: ["darts"], description: "连发暗器，远距离造成稳定伤害。",
+      effect: "volley",
+    },
+    pinning_dart: {
+      name: "封步钉", short: "封步钉", cost: 1, qi: 0, type: "attack", damage: 11, range: 5,
+      weapons: ["darts"], description: "命中后使目标迟滞；可打断蓄势。",
+      effect: "stagger",
+    },
+    parry: {
+      name: "守中", short: "守中", cost: 1, qi: 0, type: "guard",
+      weapons: ["any"], description: "架势护体，下一次受击大幅减伤。",
+      effect: "guard",
+    },
+    windstep: {
+      name: "踏叶", short: "踏叶", cost: 1, qi: 0, type: "move",
+      weapons: ["any"], description: "轻功移动四格，不触发普通移动限制。",
+      effect: "move",
+    },
+    bodyguard: {
+      name: "护同袍", short: "护同袍", cost: 1, qi: 0, type: "ally",
+      weapons: ["any"], description: "选一名队友；替其承受下一次攻击。",
+      effect: "protect",
+    },
+    palm_burst: {
+      name: "震山掌", short: "震山掌", cost: 1, qi: 1, type: "attack", damage: 17, range: 2,
+      weapons: ["any"], description: "掌力击中后震退目标。",
+      effect: "push",
+    },
+    cyclone_palm: {
+      name: "回风掌", short: "回风掌", cost: 2, qi: 1, type: "area", damage: 14, range: 1,
+      weapons: ["any"], description: "以自身为中心打击相邻敌人。",
+      effect: "sweep",
+    },
+  };
+
+  const HEROES = [
+    {
+      id: "qin", name: "秦砚", epithet: "重兵器 · 破阵", color: "#d26546",
+      baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["greatblade", "ironstaff"],
+      accessory: "jade", skills: ["iron_break", "heavy_throw", "parry", "windstep"],
+      innate: "力大无穷：装备重型兵器时，抵消其速度惩罚。",
+      talents: [
+        { id: "quake", name: "震地", desc: "断岳命中后震退目标一格。", effect: "quake" },
+        { id: "flying_iron", name: "飞铁", desc: "掷铁距离 +1，且可迟滞目标。", effect: "flying_iron" },
+        { id: "rooted", name: "沉根", desc: "未移动时受到的伤害 -3。", effect: "rooted" },
+        { id: "opening", name: "破绽", desc: "攻击未受伤的敌人时，伤害 +4。", effect: "opening" },
+        { id: "recover", name: "收势", desc: "断岳击倒目标后返还 1 点行动。", effect: "recover" },
+      ],
+    },
+    {
+      id: "yue", name: "岳青", epithet: "快剑 · 游击", color: "#77b78e",
+      baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["sword", "twinblades"],
+      accessory: "feather", skills: ["lunge", "crescent", "parry", "windstep"],
+      innate: "剑走轻灵：追风刺命中后可贴近目标。",
+      talents: [
+        { id: "afterstep", name: "踏后出剑", desc: "移动后本回合第一次攻击伤害 +4。", effect: "afterstep" },
+        { id: "flow", name: "行云流水", desc: "追风刺消耗 1 点内力时返还 1 点行动（每回合一次）。", effect: "flow" },
+        { id: "riposte", name: "借势", desc: "守中成功挡下近战后反击 8 点。", effect: "riposte" },
+        { id: "sidestep", name: "侧身", desc: "踏叶移动后获得一次轻微护体。", effect: "sidestep" },
+        { id: "finisher", name: "收锋", desc: "攻击迟滞目标时伤害 +5。", effect: "finisher" },
+        { id: "calm", name: "心定", desc: "每回合开始恢复 1 点内力。", effect: "calm" },
+      ],
+    },
+    {
+      id: "lan", name: "兰朔", epithet: "长棍 · 护阵", color: "#d2a34b",
+      baseSpeed: 5, maxHp: 124, armor: 2, maxQi: 2, weapons: ["staff", "spear"],
+      accessory: "jade", skills: ["staff_sweep", "bodyguard", "parry", "palm_burst"],
+      innate: "守阵之心：相邻队友受到攻击时，伤害 -2。",
+      talents: [
+        { id: "anchor", name: "定阵", desc: "本回合未移动时，受到的伤害 -2。", effect: "anchor" },
+        { id: "intercept", name: "截击", desc: "护同袍生效时，反击攻击者 8 点。", effect: "intercept" },
+        { id: "reach", name: "长兵", desc: "横江射程 +1。", effect: "reach" },
+        { id: "rally", name: "振气", desc: "使用护同袍时，目标恢复 1 点内力。", effect: "rally" },
+        { id: "steadfast", name: "不退", desc: "生命低于一半时，守中额外减伤 4 点。", effect: "steadfast" },
+        { id: "sweep", name: "扫堂", desc: "横江命中后可使目标迟滞。", effect: "sweep" },
+      ],
+    },
+    {
+      id: "fei", name: "费临", epithet: "暗器 · 控场", color: "#82a9ca",
+      baseSpeed: 8, maxHp: 84, armor: 0, maxQi: 3, weapons: ["darts", "shortblades"],
+      accessory: "bead", skills: ["dart_barrage", "pinning_dart", "parry", "windstep"],
+      innate: "听风辨位：暗器命中率稳定，不受掩体影响。",
+      talents: [
+        { id: "steady_hand", name: "稳手", desc: "暗器超出三格攻击时，不受远距离命中惩罚。", effect: "steady_hand" },
+        { id: "cripple", name: "截脉", desc: "封步钉命中后使目标暴露，队友下次攻击 +3。", effect: "cripple" },
+        { id: "weakpoint", name: "觅隙", desc: "攻击迟滞目标时伤害 +5。", effect: "weakpoint" },
+        { id: "retreat", name: "燕回", desc: "暗器攻击后可免费后撤一格（需空格）。", effect: "retreat" },
+        { id: "setup", name: "牵制", desc: "暗器命中后目标下次受击 +3 伤害。", effect: "setup" },
+        { id: "qi_dart", name: "凝气为镖", desc: "每回合第一次暗器命中恢复 1 点内力。", effect: "qi_dart" },
+      ],
+    },
+  ];
+  const PLAYABLE_HEROES = HEROES.slice(0, 2);
+
+  const ENEMIES = {
+    bruiser: { name: "山匪刀手", epithet: "近战", color: "#c66b52", maxHp: 48, armor: 1, speed: 4, ap: 2, move: 3, power: 15, range: 1, kind: "melee" },
+    archer: { name: "山匪弩手", epithet: "远程", color: "#ac6b5a", maxHp: 34, armor: 0, speed: 6, ap: 2, move: 3, power: 12, range: 4, kind: "ranged" },
+    guard: { name: "寨中护卫", epithet: "重防", color: "#9c665d", maxHp: 58, armor: 2, speed: 3, ap: 1, move: 2, power: 18, range: 1, kind: "melee" },
+    boss: { name: "铁面寨主", epithet: "首领", color: "#c2483c", maxHp: 206, armor: 2, speed: 5, ap: 2, move: 3, power: 22, range: 1, kind: "boss" },
+  };
+
+  const MAPS = {
+    skirmish: {
+      title: "山道遭遇",
+      terrain: [[4, 2], [5, 2], [4, 5], [5, 5]],
+      cover: [[2, 1], [7, 6]],
+      heroes: [[1, 2], [1, 5]],
+      enemies: [
+        ["bruiser", 8, 2], ["archer", 8, 5],
+      ],
+    },
+    boss: {
+      title: "寨中校场",
+      terrain: [[4, 1], [5, 1], [4, 6], [5, 6]],
+      cover: [[2, 3], [7, 4]],
+      heroes: [[1, 2], [1, 5]],
+      enemies: [["boss", 8, 3]],
+    },
+  };
+
+  function freshBuild() {
+    const loadouts = {};
+    HEROES.forEach((hero) => {
+      loadouts[hero.id] = {
+        weapon: hero.weapons[0],
+        accessory: hero.accessory,
+        skills: [...hero.skills],
+        talents: [],
+      };
+    });
+    return loadouts;
+  }
+
+  function createGame() {
+    return {
+      phase: "setup",
+      loadouts: freshBuild(),
+      battle: null,
+      encounter: "skirmish",
+      nextEncounter: "skirmish",
+      outcome: null,
+      lastStats: null,
+    };
+  }
+
+  function heroData(id) {
+    return HEROES.find((hero) => hero.id === id);
+  }
+
+  function getActiveTalents(hero, loadout) {
+    return hero.talents.filter((talent) => loadout.talents.includes(talent.id));
+  }
+
+  function weaponData(unitOrId, loadouts) {
+    const id = typeof unitOrId === "string" ? unitOrId : unitOrId.heroId;
+    if (!id) return null;
+    return WEAPONS[loadouts[id].weapon];
+  }
+
+  function speedForHero(hero, loadout) {
+    const weapon = WEAPONS[loadout.weapon];
+    let modifier = weapon.speed;
+    if (hero.id === "qin" && weapon.type === "heavy") modifier += 2;
+    return Math.max(1, hero.baseSpeed + modifier);
+  }
+
+  function actionPointsForSpeed(speed) {
+    return SPEED_BANDS.find((band) => speed <= band.max).ap;
+  }
+
+  function skillRangeFor(game, unit, skillId) {
+    const skill = SKILLS[skillId];
+    if (!skill) return 0;
+    let range = skill.range;
+    if (skillId === "heavy_throw" && unit?.heroId === "qin" && game.loadouts.qin.talents.includes("flying_iron")) range += 1;
+    if (skillId === "staff_sweep" && unit?.heroId === "lan" && game.loadouts.lan.talents.includes("reach")) range += 1;
+    return range;
+  }
+
+  function compatibleSkills(weaponId) {
+    const weapon = WEAPONS[weaponId];
+    return Object.entries(SKILLS)
+      .filter(([, skill]) => skill.weapons.includes("any") || skill.weapons.includes(weapon.type))
+      .map(([id]) => id);
+  }
+
+  function sanitizeLoadout(game, heroId, patch) {
+    const hero = heroData(heroId);
+    const current = game.loadouts[heroId];
+    if (!hero || !current) return;
+    const next = { ...current, ...patch };
+    if (!hero.weapons.includes(next.weapon)) next.weapon = hero.weapons[0];
+    if (!ACCESSORIES[next.accessory]) next.accessory = "none";
+    const validSkills = compatibleSkills(next.weapon);
+    const selected = Array.isArray(next.skills) ? next.skills : [];
+    const unique = [];
+    selected.forEach((id) => {
+      if (validSkills.includes(id) && !unique.includes(id) && unique.length < 4) unique.push(id);
+    });
+    for (const id of validSkills) {
+      if (unique.length === 4) break;
+      if (!unique.includes(id)) unique.push(id);
+    }
+    next.skills = unique;
+    const talentIds = new Set(hero.talents.map((talent) => talent.id));
+    next.talents = Array.isArray(next.talents) ? next.talents.filter((id) => talentIds.has(id)) : [];
+    game.loadouts[heroId] = next;
+  }
+
+  function positionKey(x, y) {
+    return `${x},${y}`;
+  }
+
+  function inBounds(x, y) {
+    return x >= 0 && x < COLS && y >= 0 && y < ROWS;
+  }
+
+  function distance(a, b) {
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  }
+
+  function makeUnit(id, team, x, y, data, extra = {}) {
+    return {
+      id, team, x, y, name: data.name, epithet: data.epithet, color: data.color,
+      hp: 2, maxHp: 2, armor: data.armor, baseSpeed: data.speed,
+      speed: data.speed, apBase: data.ap, move: data.move, power: data.power, range: data.range,
+      kind: data.kind || "hero", qi: data.maxQi || 0, maxQi: data.maxQi || 0,
+      alive: true, guarding: false, guardAllyId: null, staggered: false,
+      staggerUsed: false,
+      exposed: false, movedThisTurn: false, thrownWeapon: null, movedThenAttacked: false,
+      attacksThisTurn: 0, skillsUsedThisTurn: [], ...extra,
+    };
+  }
+
+  function createBattle(game, encounter) {
+    const map = MAPS[encounter];
+    const heroes = PLAYABLE_HEROES.map((hero, index) => {
+      const loadout = game.loadouts[hero.id];
+      const weapon = WEAPONS[loadout.weapon];
+      const accessory = ACCESSORIES[loadout.accessory];
+      const speed = speedForHero(hero, loadout);
+      const unit = makeUnit(hero.id, "hero", ...map.heroes[index], {
+        name: hero.name, epithet: hero.epithet, color: hero.color,
+        maxHp: hero.maxHp, armor: hero.armor + accessory.armor, speed,
+        ap: actionPointsForSpeed(speed), move: weapon.move + accessory.move,
+        power: weapon.power, range: weapon.range, maxQi: hero.maxQi + accessory.qi,
+      }, { heroId: hero.id, weaponId: loadout.weapon, accessoryId: loadout.accessory, originalX: map.heroes[index][0], originalY: map.heroes[index][1] });
+      unit.qi = unit.maxQi;
+      return unit;
+    });
+    const enemies = map.enemies.map(([enemyId, x, y], index) => {
+      const data = ENEMIES[enemyId];
+      const unit = makeUnit(`${enemyId}-${index}`, "enemy", x, y, data);
+      unit.speed = data.speed;
+      unit.ap = data.ap;
+      unit.move = data.move;
+      unit.power = data.power;
+      unit.range = data.range;
+      unit.armor = data.armor;
+      unit.bossState = enemyId === "boss" ? "ready" : null;
+      unit.warning = null;
+      unit.recovery = 0;
+      return unit;
+    });
+    const units = [...heroes, ...enemies];
+    const battle = {
+      title: map.title, encounter, round: 1, units, terrain: map.terrain.map(([x, y]) => positionKey(x, y)),
+      cover: map.cover.map(([x, y]) => positionKey(x, y)), order: [], turnIndex: 0, activeId: null,
+      log: [], result: null, randomSeed: encounter === "boss" ? 127863 : 719311,
+      stats: { actions: 0, hits: 0, misses: 0, damage: 0, skills: {} },
+      firstAttackByHero: {},
+    };
+    buildOrder(battle, true);
+    pushLog(battle, `第 1 回合开始。按速度排序，每名角色行动一次。`);
+    return battle;
+  }
+
+  function pushLog(battle, message) {
+    battle.log.unshift(message);
+    battle.log = battle.log.slice(0, 16);
+  }
+
+  function livingUnits(battle, team) {
+    return battle.units.filter((unit) => unit.alive && (!team || unit.team === team));
+  }
+
+  function unitById(battle, id) {
+    return battle.units.find((unit) => unit.id === id);
+  }
+
+  function buildOrder(battle, freshRound) {
+    battle.units.forEach((unit) => {
+      if (!unit.alive) return;
+      if (freshRound) {
+        unit.ap = unit.team === "hero" ? actionPointsForSpeed(unit.speed) : unit.apBase;
+        unit.movedThisTurn = false;
+        unit.movedThenAttacked = false;
+        unit.attacksThisTurn = 0;
+        unit.skillsUsedThisTurn = [];
+        unit.guarding = false;
+        unit.guardAllyId = null;
+        if (unit.team === "hero") {
+          const loadout = battle.gameLoadouts?.[unit.heroId];
+          if (loadout) {
+            const regen = 1 + (loadout.talents.includes("calm") ? 1 : 0);
+            unit.qi = Math.min(unit.maxQi, unit.qi + regen);
+          }
+          unit.qiDartTriggered = false;
+        }
+      }
+    });
+    battle.order = livingUnits(battle).sort((a, b) => b.speed - a.speed || (a.team === b.team ? a.id.localeCompare(b.id) : a.team === "hero" ? -1 : 1)).map((unit) => unit.id);
+    battle.turnIndex = 0;
+    battle.activeId = battle.order[0] || null;
+  }
+
+  function unitLoadout(battle, heroId) {
+    const hero = heroData(heroId);
+    return hero ? battle.gameLoadouts[heroId] : null;
+  }
+
+  function attachLoadouts(battle, game) {
+    battle.gameLoadouts = game.loadouts;
+  }
+
+  function startEncounter(game, encounter = "skirmish") {
+    game.encounter = encounter;
+    game.nextEncounter = encounter;
+    game.outcome = null;
+    game.phase = "combat";
+    game.battle = createBattle(game, encounter);
+    attachLoadouts(game.battle, game);
+    settleToPlayer(game.battle);
+    return game.battle;
+  }
+
+  function aliveAt(battle, x, y) {
+    return battle.units.find((unit) => unit.alive && unit.x === x && unit.y === y);
+  }
+
+  function isBlocked(battle, x, y, ignoreId = null) {
+    if (!inBounds(x, y) || battle.terrain.includes(positionKey(x, y))) return true;
+    return battle.units.some((unit) => unit.alive && unit.id !== ignoreId && unit.x === x && unit.y === y);
+  }
+
+  function findPath(battle, unit, tx, ty, limit = Infinity) {
+    if (isBlocked(battle, tx, ty, unit.id)) return null;
+    const start = positionKey(unit.x, unit.y);
+    const target = positionKey(tx, ty);
+    const queue = [[unit.x, unit.y]];
+    const previous = new Map([[start, null]]);
+    while (queue.length) {
+      const [x, y] = queue.shift();
+      const key = positionKey(x, y);
+      if (key === target) break;
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        const nextKey = positionKey(nx, ny);
+        if (!inBounds(nx, ny) || previous.has(nextKey) || isBlocked(battle, nx, ny, unit.id)) continue;
+        previous.set(nextKey, key);
+        queue.push([nx, ny]);
+      }
+    }
+    if (!previous.has(target)) return null;
+    const path = [];
+    let key = target;
+    while (key && key !== start) {
+      const [x, y] = key.split(",").map(Number);
+      path.push({ x, y });
+      key = previous.get(key);
+    }
+    path.reverse();
+    return path.length <= limit ? path : null;
+  }
+
+  function canAct(battle, unit) {
+    return !!unit && unit.alive && unit.team === "hero" && battle.activeId === unit.id && !battle.result;
+  }
+
+  function activeUnit(battle) {
+    return battle.activeId ? unitById(battle, battle.activeId) : null;
+  }
+
+  function skillFor(heroId, skillId) {
+    const hero = heroData(heroId);
+    return hero && SKILLS[skillId] && hero.skills && SKILLS[skillId] ? SKILLS[skillId] : SKILLS[skillId];
+  }
+
+  function skillAllowed(game, unit, skillId) {
+    const skill = SKILLS[skillId];
+    if (!skill || !unit || unit.team !== "hero") return false;
+    const loadout = game.loadouts[unit.heroId];
+    if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return false;
+    return loadout.skills.includes(skillId) && (skill.weapons.includes("any") || skill.weapons.includes(WEAPONS[loadout.weapon].type));
+  }
+
+  function accuracyFor(battle, attacker, target, skillId = null) {
+    let chance = 92;
+    const skill = skillId ? SKILLS[skillId] : null;
+    if (battle.cover.includes(positionKey(target.x, target.y))) {
+      const attackerHero = attacker.team === "hero" ? heroData(attacker.heroId) : null;
+      const loadout = attackerHero && unitLoadout(battle, attacker.heroId);
+      const rangedWeapon = attackerHero && WEAPONS[loadout.weapon].type === "darts";
+      if (!rangedWeapon) chance -= 20;
+    }
+    if (skill && skill.range >= 4 && distance(attacker, target) > 3) {
+      const loadout = attacker.team === "hero" ? unitLoadout(battle, attacker.heroId) : null;
+      if (!loadout?.talents.includes("steady_hand")) chance -= 8;
+    }
+    if (target.exposed) chance += 8;
+    return Math.max(55, Math.min(100, chance));
+  }
+
+  function roll(battle) {
+    battle.randomSeed = (battle.randomSeed * 48271) % 2147483647;
+    return battle.randomSeed / 2147483647;
+  }
+
+  function targetDamage(battle, attacker, target, base, skillId = null) {
+    let amount = base - target.armor;
+    if (target.exposed) amount += 3;
+    if (attacker.team === "hero") {
+      const loadout = unitLoadout(battle, attacker.heroId);
+      if (attacker.heroId === "qin" && loadout.talents.includes("opening") && target.hp === target.maxHp) amount += 4;
+      if (attacker.heroId === "yue" && loadout.talents.includes("afterstep") && attacker.movedThisTurn && attacker.attacksThisTurn === 0) amount += 4;
+      if (attacker.heroId === "yue" && loadout.talents.includes("finisher") && target.staggered) amount += 5;
+      if (attacker.heroId === "fei" && loadout.talents.includes("weakpoint") && target.staggered) amount += 5;
+      if (skillId === "heavy_throw" && loadout.talents.includes("flying_iron")) amount += 4;
+    }
+    return Math.max(1, amount);
+  }
+
+  function removeUnitIfDown(battle, unit) {
+    if (unit.hp > 0) return false;
+    unit.hp = 0;
+    unit.alive = false;
+    unit.ap = 0;
+    pushLog(battle, `${unit.name}倒下了。`);
+    if (unit.team === "enemy" && !livingUnits(battle, "enemy").length) {
+      battle.result = "victory";
+      battle.stats.survivors = livingUnits(battle, "hero").length;
+    } else if (unit.team === "hero" && !livingUnits(battle, "hero").length) {
+      battle.result = "defeat";
+    }
+    return true;
+  }
+
+  function applyDamage(battle, attacker, target, base, skillId = null) {
+    if (!target.alive) return { hit: false, damage: 0 };
+    const incoming = 1;
+    target.hp -= incoming;
+    battle.stats.hits += 1;
+    battle.stats.damage += incoming;
+    pushLog(battle, `${attacker.name}攻击${target.name}，造成 1 点伤害。`);
+    removeUnitIfDown(battle, target);
+    return { hit: true, damage: incoming, chance: 100 };
+  }
+
+  function adjacentCellToward(battle, from, target) {
+    const candidates = [[target.x - 1, target.y], [target.x + 1, target.y], [target.x, target.y - 1], [target.x, target.y + 1]]
+      .filter(([x, y]) => !isBlocked(battle, x, y, from.id))
+      .sort((a, b) => Math.abs(a[0] - from.x) + Math.abs(a[1] - from.y) - (Math.abs(b[0] - from.x) + Math.abs(b[1] - from.y)));
+    return candidates.length ? { x: candidates[0][0], y: candidates[0][1] } : null;
+  }
+
+  function performAttack(game, targetId, skillId = null) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    const target = unitById(battle, targetId);
+    if (!target || !target.alive || target.team === actor.team) return { ok: false, message: "请选择有效敌人。" };
+    if (skillId) return { ok: false, message: "当前原型只支持普通攻击。" };
+    const skill = skillId ? SKILLS[skillId] : null;
+    if (skillId && !skillAllowed(game, actor, skillId)) return { ok: false, message: "此招式未装备或不适配当前兵器。" };
+    if (skill && !["attack", "area"].includes(skill.type)) return { ok: false, message: "这不是攻击招式。" };
+    if (actor.thrownWeapon && !skillId) return { ok: false, message: "兵器尚未拾回，无法普通攻击。" };
+    const range = skill ? skillRangeFor(game, actor, skillId) : actor.range;
+    if (distance(actor, target) > range) return { ok: false, message: `目标超出距离（${range} 格）。` };
+    if (skill && skill.type === "area") {
+      const cost = skill.cost;
+      if (actor.ap < cost || actor.qi < skill.qi) return { ok: false, message: "行动点或内力不足。" };
+      const victims = livingUnits(battle, "enemy").filter((unit) => distance(actor, unit) <= range);
+      if (!victims.length) return { ok: false, message: "范围内没有敌人。" };
+      actor.ap -= cost;
+      actor.qi -= skill.qi;
+      actor.skillsUsedThisTurn.push(skillId);
+      battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+      victims.forEach((victim) => applyDamage(battle, actor, victim, skill.damage, skillId));
+      battle.stats.actions += 1;
+      pushLog(battle, `${actor.name}施展${skill.name}。`);
+      return finishActionIfNeeded(game);
+    }
+    const cost = skill ? skill.cost : 1;
+    const qiCost = skill ? skill.qi : 0;
+    if (actor.ap < cost || actor.qi < qiCost) return { ok: false, message: "行动点或内力不足。" };
+    actor.ap -= cost;
+    actor.qi -= qiCost;
+    if (skillId) {
+      actor.skillsUsedThisTurn.push(skillId);
+      battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+    }
+    const base = skill ? skill.damage : actor.power;
+    const result = applyDamage(battle, actor, target, base, skillId);
+    actor.attacksThisTurn += 1;
+    battle.stats.actions += 1;
+    if (result.hit) {
+      if (skill?.effect === "break") {
+        target.armor = Math.max(0, target.armor - 2);
+        if (actor.heroId === "qin" && game.loadouts.qin.talents.includes("quake")) pushLog(battle, `${target.name}护甲被震裂并后退。`);
+      }
+      if (skill?.effect === "throw") {
+        actor.thrownWeapon = { x: target.x, y: target.y, weaponId: actor.weaponId };
+        pushLog(battle, `${actor.name}的兵器落在${target.name}身侧。`);
+        if (game.loadouts.qin.talents.includes("flying_iron")) applyStagger(battle, target);
+      }
+      if (target.alive && (skill?.effect === "stagger" || (skillId === "staff_sweep" && game.loadouts.lan.talents.includes("sweep")))) applyStagger(battle, target);
+      if (target.alive && (skill?.effect === "push" || (skillId === "iron_break" && game.loadouts.qin.talents.includes("quake")))) pushUnit(battle, target, actor);
+      if (skill?.effect === "lunge" && target.alive && distance(actor, target) > 1) {
+        const cell = adjacentCellToward(battle, actor, target);
+        if (cell) { actor.x = cell.x; actor.y = cell.y; }
+      }
+      if (actor.heroId === "qin" && skillId === "iron_break" && target.hp <= 0 && game.loadouts.qin.talents.includes("recover")) actor.ap = Math.min(actionPointsForSpeed(actor.speed), actor.ap + 1);
+      if (actor.heroId === "yue" && skillId === "lunge" && game.loadouts.yue.talents.includes("flow") && !actor.skillsUsedThisTurn.includes("flow-refund")) {
+        actor.skillsUsedThisTurn.push("flow-refund");
+        actor.ap = Math.min(actionPointsForSpeed(actor.speed), actor.ap + 1);
+      }
+      if (actor.heroId === "fei" && ["dart_barrage", "pinning_dart"].includes(skillId) && game.loadouts.fei.talents.includes("qi_dart") && !actor.qiDartTriggered) {
+        actor.qiDartTriggered = true;
+        actor.qi = Math.min(actor.maxQi, actor.qi + 1);
+      }
+      if (actor.heroId === "fei" && ["dart_barrage", "pinning_dart"].includes(skillId) && game.loadouts.fei.talents.includes("setup") && target.alive) target.exposed = true;
+      if (actor.heroId === "fei" && skillId === "pinning_dart" && game.loadouts.fei.talents.includes("cripple") && target.alive) target.exposed = true;
+      if (actor.heroId === "fei" && skillId && ["dart_barrage", "pinning_dart"].includes(skillId) && game.loadouts.fei.talents.includes("retreat") && !isBlocked(battle, actor.x - Math.sign(target.x - actor.x), actor.y - Math.sign(target.y - actor.y), actor.id)) {
+        const dx = Math.sign(target.x - actor.x);
+        const dy = Math.sign(target.y - actor.y);
+        const retreat = Math.abs(dx) >= Math.abs(dy)
+          ? { x: actor.x - dx, y: actor.y }
+          : { x: actor.x, y: actor.y - dy };
+        if (!isBlocked(battle, retreat.x, retreat.y, actor.id)) {
+          actor.x = retreat.x;
+          actor.y = retreat.y;
+        }
+      }
+    }
+    return finishActionIfNeeded(game);
+  }
+
+  function pushUnit(battle, target, attacker) {
+    const dx = Math.sign(target.x - attacker.x);
+    const dy = Math.sign(target.y - attacker.y);
+    const candidates = [[target.x + dx, target.y], [target.x, target.y + dy]];
+    for (const [x, y] of candidates) {
+      if ((x !== target.x || y !== target.y) && !isBlocked(battle, x, y, target.id)) {
+        target.x = x;
+        target.y = y;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function applyStagger(battle, target) {
+    if (target.kind === "boss" && target.staggerUsed) {
+      pushLog(battle, `${target.name}稳住气息，不再受迟滞影响。`);
+      return false;
+    }
+    target.staggered = true;
+    if (target.kind === "boss") target.staggerUsed = true;
+    pushLog(battle, `${target.name}被打断。`);
+    return true;
+  }
+
+  function moveUnit(game, x, y, skillId = null) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    const skill = skillId ? SKILLS[skillId] : null;
+    if (skillId && (!skillAllowed(game, actor, skillId) || skill.effect !== "move")) return { ok: false, message: "移动招式无效。" };
+    if (actor.thrownWeapon && x === actor.thrownWeapon.x && y === actor.thrownWeapon.y && distance(actor, { x, y }) <= 1) {
+      if (actor.ap < 1) return { ok: false, message: "行动点不足。" };
+      actor.ap -= 1;
+      pickupThrownWeapon(battle, actor);
+      return finishActionIfNeeded(game);
+    }
+    const moveCost = skill ? skill.cost : 1;
+    if (actor.ap < moveCost) return { ok: false, message: "行动点不足。" };
+    const maxMove = skill ? 4 : actor.move;
+    const path = findPath(battle, actor, x, y, maxMove);
+    if (!path || !path.length) return { ok: false, message: `无法抵达该格（最多移动 ${maxMove} 格）。` };
+    actor.ap -= moveCost;
+    if (skill) {
+      actor.skillsUsedThisTurn.push(skillId);
+      battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+    }
+    actor.x = x;
+    actor.y = y;
+    if (actor.thrownWeapon && actor.x === actor.thrownWeapon.x && actor.y === actor.thrownWeapon.y) pickupThrownWeapon(battle, actor);
+    actor.movedThisTurn = true;
+    battle.stats.actions += 1;
+    if (actor.heroId === "yue" && skillId === "windstep" && game.loadouts.yue.talents.includes("sidestep")) actor.guarding = true;
+    pushLog(battle, `${actor.name}${skill ? `施展${skill.name}` : "移动"}至新位置。`);
+    return finishActionIfNeeded(game);
+  }
+
+  function pickupThrownWeapon(battle, actor) {
+    actor.weaponId = actor.thrownWeapon.weaponId;
+    actor.thrownWeapon = null;
+    actor.power = WEAPONS[actor.weaponId].power;
+    actor.range = WEAPONS[actor.weaponId].range;
+    pushLog(battle, `${actor.name}拾回了兵器。`);
+  }
+
+  function guard(game, skillId = null) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    if (skillId && (!skillAllowed(game, actor, skillId) || SKILLS[skillId].effect !== "guard")) return { ok: false, message: "招式无效。" };
+    const cost = skillId ? SKILLS[skillId].cost : 1;
+    if (actor.ap < cost) return { ok: false, message: "行动点不足。" };
+    actor.ap -= cost;
+    actor.guarding = true;
+    battle.stats.actions += 1;
+    pushLog(battle, `${actor.name}${skillId ? "施展守中，摆出架势" : "稳住身形，进入防御"}。`);
+    return finishActionIfNeeded(game);
+  }
+
+  function protectAlly(game, allyId, skillId) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    const ally = unitById(battle, allyId);
+    const skill = SKILLS[skillId];
+    if (!canAct(battle, actor) || !skillAllowed(game, actor, skillId) || skill?.type !== "ally") return { ok: false, message: "招式无效。" };
+    if (!ally || ally.team !== "hero" || ally.id === actor.id || !ally.alive || distance(actor, ally) > 3) return { ok: false, message: "选择三格内的一名队友。" };
+    if (actor.ap < skill.cost) return { ok: false, message: "行动点不足。" };
+    actor.ap -= skill.cost;
+    actor.skillsUsedThisTurn.push(skillId);
+    battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+    actor.guardAllyId = ally.id;
+    if (game.loadouts.lan.talents.includes("rally") && actor.heroId === "lan") ally.qi = Math.min(ally.maxQi, ally.qi + 1);
+    pushLog(battle, `${actor.name}准备替${ally.name}承受下一次攻击。`);
+    return finishActionIfNeeded(game);
+  }
+
+  function pickupOrAction(game, x, y) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    if (actor?.thrownWeapon && actor.thrownWeapon.x === x && actor.thrownWeapon.y === y) return moveUnit(game, x, y);
+    return { ok: false, message: "请选择可到达的空格。" };
+  }
+
+  function accuracyPreview(game, targetId, skillId = null) {
+    const attacker = activeUnit(game.battle);
+    const target = unitById(game.battle, targetId);
+    if (!attacker || !target) return null;
+    return accuracyFor(game.battle, attacker, target, skillId);
+  }
+
+  function finishActionIfNeeded(game) {
+    const battle = game.battle;
+    if (!battle.result) {
+      const actor = activeUnit(battle);
+      if (!actor || actor.ap <= 0) advanceTurn(game);
+    }
+    if (battle.result) finalizeBattle(game);
+    if (battle.result) return { ok: true, result: battle.result };
+    return { ok: true };
+  }
+
+  function finalizeBattle(game) {
+    const battle = game.battle;
+    game.outcome = battle.result;
+    game.lastStats = { ...battle.stats, rounds: battle.round, survivors: livingUnits(battle, "hero").length };
+    if (battle.result === "defeat") {
+      game.phase = "defeat";
+      game.nextEncounter = battle.encounter;
+    } else {
+      game.phase = battle.encounter === "boss" ? "complete" : "intermission";
+      game.nextEncounter = "boss";
+    }
+  }
+
+  function endTurn(game) {
+    const actor = activeUnit(game.battle);
+    if (!canAct(game.battle, actor)) return { ok: false, message: "当前没有可结束的行动。" };
+    actor.ap = 0;
+    pushLog(game.battle, `${actor.name}结束本回合行动。`);
+    advanceTurn(game);
+    if (game.battle.result) finalizeBattle(game);
+    return { ok: true };
+  }
+
+  function advanceTurn(game) {
+    const battle = game.battle;
+    let guardSteps = 0;
+    while (!battle.result && guardSteps < battle.units.length * 3) {
+      guardSteps += 1;
+      battle.turnIndex += 1;
+      if (battle.turnIndex >= battle.order.length) {
+        battle.round += 1;
+        buildOrder(battle, true);
+        battle.turnIndex = -1;
+        pushLog(battle, `第 ${battle.round} 回合开始。`);
+      }
+      const unit = unitById(battle, battle.order[battle.turnIndex]);
+      if (!unit || !unit.alive) continue;
+      battle.activeId = unit.id;
+      if (unit.team === "hero") return;
+      runEnemyTurn(game, unit);
+    }
+    if (guardSteps >= battle.units.length * 3 && !battle.result) {
+      pushLog(battle, "行动队列异常中止。");
+    }
+    if (!battle.result) settleToPlayer(battle);
+    if (battle.result) finalizeBattle(game);
+  }
+
+  function settleToPlayer(battle) {
+    let attempts = 0;
+    while (battle.activeId && attempts < battle.units.length) {
+      attempts += 1;
+      const active = unitById(battle, battle.activeId);
+      if (active?.team === "hero" && active.alive) break;
+      battle.turnIndex += 1;
+      if (battle.turnIndex >= battle.order.length) {
+        battle.round += 1;
+        buildOrder(battle, true);
+        pushLog(battle, `第 ${battle.round} 回合开始。`);
+      } else {
+        const next = unitById(battle, battle.order[battle.turnIndex]);
+        if (!next || !next.alive) continue;
+        battle.activeId = next.id;
+        if (next.team === "enemy") {
+          runEnemyTurn({ battle, loadouts: battle.gameLoadouts }, next);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  function runEnemyTurn(gameOrBattle, enemy) {
+    const battle = gameOrBattle.battle || gameOrBattle;
+    if (!enemy.alive) return;
+    if (enemy.staggered) {
+      enemy.staggered = false;
+      enemy.warning = null;
+      enemy.recovery = Math.max(enemy.recovery, 1);
+      pushLog(battle, `${enemy.name}被迟滞，行动中断。`);
+      return;
+    }
+    if (enemy.kind === "boss") {
+      runBossTurn(gameOrBattle, enemy);
+      return;
+    }
+    const targets = livingUnits(battle, "hero");
+    if (!targets.length) { battle.result = "defeat"; return; }
+    const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
+    let actions = enemy.ap;
+    while (actions > 0 && enemy.alive && target.alive && !battle.result) {
+      if (distance(enemy, target) <= enemy.range) {
+        applyDamage(battle, enemy, target, enemy.power);
+        actions -= 1;
+        if (enemy.kind === "ranged") break;
+      } else {
+        const destinations = [[target.x - 1, target.y], [target.x + 1, target.y], [target.x, target.y - 1], [target.x, target.y + 1]]
+          .filter(([x, y]) => !isBlocked(battle, x, y, enemy.id))
+          .map(([x, y]) => ({ x, y, path: findPath(battle, enemy, x, y) }))
+          .filter((destination) => destination.path?.length)
+          .sort((a, b) => a.path.length - b.path.length);
+        const path = destinations[0]?.path;
+        if (path?.length) {
+          const step = path[Math.min(path.length, enemy.move) - 1];
+          enemy.x = step.x;
+          enemy.y = step.y;
+          pushLog(battle, `${enemy.name}逼近${target.name}。`);
+          actions -= 1;
+        } else break;
+      }
+    }
+  }
+
+  function nearestHero(battle, from) {
+    return livingUnits(battle, "hero").sort((a, b) => distance(from, a) - distance(from, b) || a.hp - b.hp)[0];
+  }
+
+  function runBossTurn(gameOrBattle, boss) {
+    const battle = gameOrBattle.battle || gameOrBattle;
+    if (boss.warning) {
+      const victims = livingUnits(battle, "hero").filter((hero) => boss.warning.cells.includes(positionKey(hero.x, hero.y)));
+      victims.forEach((hero) => applyDamage(battle, boss, hero, boss.power));
+      if (!victims.length) pushLog(battle, `${boss.name}的重击落空。`);
+      else pushLog(battle, `${boss.name}震击预警区域。`);
+      boss.warning = null;
+      boss.recovery = 1;
+      return;
+    }
+    if (boss.recovery > 0) {
+      boss.recovery -= 1;
+      pushLog(battle, `${boss.name}正在收势，露出破绽。`);
+      return;
+    }
+    const target = nearestHero(battle, boss);
+    if (!target) return;
+    const cells = [
+      [target.x, target.y], [target.x + 1, target.y], [target.x - 1, target.y],
+      [target.x, target.y + 1], [target.x, target.y - 1],
+    ].filter(([x, y]) => inBounds(x, y) && !battle.terrain.includes(positionKey(x, y)));
+    boss.warning = { cells: cells.map(([x, y]) => positionKey(x, y)), target: target.id, round: battle.round };
+    pushLog(battle, `${boss.name}蓄力重震！红色预警格将在其下次行动时受击。`);
+  }
+
+  function getReachableCells(battle, unit, maxMove) {
+    const result = [];
+    for (let y = 0; y < ROWS; y += 1) {
+      for (let x = 0; x < COLS; x += 1) {
+        if ((x === unit.x && y === unit.y) || isBlocked(battle, x, y, unit.id)) continue;
+        const path = findPath(battle, unit, x, y, maxMove);
+        if (path) result.push({ x, y, cost: path.length });
+      }
+    }
+    return result;
+  }
+
+  function unitSummary(game, unit) {
+    const hero = unit.team === "hero" ? heroData(unit.heroId) : null;
+    const loadout = hero && game.loadouts[hero.id];
+    return {
+      ...unit,
+      speedLabel: unit.team === "hero" ? SPEED_BANDS.find((band) => unit.speed <= band.max).label : "",
+      apTotal: unit.team === "hero" ? actionPointsForSpeed(unit.speed) : unit.apBase,
+      weaponName: loadout ? WEAPONS[loadout.weapon].name : "",
+      accessoryName: loadout ? ACCESSORIES[loadout.accessory].name : "",
+      skillNames: loadout ? loadout.skills.map((id) => SKILLS[id].name) : [],
+    };
+  }
+
+  function getSkillOptions(game, heroId) {
+    const loadout = game.loadouts[heroId];
+    return compatibleSkills(loadout.weapon).map((id) => ({ id, ...SKILLS[id] }));
+  }
+
+  function previewAttack(game, targetId, skillId = null) {
+    const battle = game.battle;
+    const actor = activeUnit(battle);
+    const target = unitById(battle, targetId);
+    if (!actor || !target) return null;
+    const skill = skillId ? SKILLS[skillId] : null;
+    const raw = skill ? skill.damage : actor.power;
+    let estimate = raw - target.armor;
+    if (target.exposed) estimate += 3;
+    if (actor.team === "hero") {
+      const loadout = game.loadouts[actor.heroId];
+      if (actor.heroId === "qin" && loadout.talents.includes("opening") && target.hp === target.maxHp) estimate += 4;
+      if (actor.heroId === "yue" && loadout.talents.includes("afterstep") && actor.movedThisTurn && actor.attacksThisTurn === 0) estimate += 4;
+      if (actor.heroId === "yue" && loadout.talents.includes("finisher") && target.staggered) estimate += 5;
+      if (actor.heroId === "fei" && loadout.talents.includes("weakpoint") && target.staggered) estimate += 5;
+      if (skillId === "heavy_throw" && loadout.talents.includes("flying_iron")) estimate += 4;
+    }
+    estimate = Math.max(1, estimate);
+    return {
+      chance: accuracyFor(battle, actor, target, skillId),
+      damageMin: estimate,
+      damageMax: estimate,
+      distance: distance(actor, target),
+      range: skill ? skillRangeFor(game, actor, skillId) : actor.range,
+      cost: skill ? skill.cost : 1,
+      qi: skill ? skill.qi : 0,
+    };
+  }
+
+  function getUnit(game, id) {
+    const unit = unitById(game.battle, id);
+    return unit ? unitSummary(game, unit) : null;
+  }
+
+  return {
+    COLS, ROWS, HEROES: PLAYABLE_HEROES, WEAPONS, ACCESSORIES, SKILLS, ENEMIES, MAPS,
+    createGame, startEncounter, sanitizeLoadout, heroData, speedForHero, actionPointsForSpeed,
+    skillRangeFor,
+    getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
+    canAct, performAttack, moveUnit, guard, protectAlly, endTurn, accuracyPreview, previewAttack,
+    unitSummary, getUnit, positionKey, inBounds, compatibleSkills,
+  };
+});
