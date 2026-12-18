@@ -26,6 +26,14 @@
     shortblades: { name: "袖中短刃", type: "blade", speed: 0, power: 14, range: 1, move: 3 },
   };
 
+  const COMBAT_TALENTS = [
+    { id: "melee_guard", tree: "近战", name: "卸力", description: "近战攻击后，获得一次格挡，抵消下一次物理攻击。" },
+    { id: "melee_burst", tree: "近战", name: "重创", description: "近战攻击有 50% 概率造成 2 点伤害。" },
+    { id: "ranged_root", tree: "远程", name: "缠身", description: "远程攻击命中的敌人缠绕一回合，期间不能移动。" },
+    { id: "ranged_pierce", tree: "远程", name: "贯穿", description: "远程攻击贯穿地形与单位，对射线路径上的所有人造成伤害。" },
+  ];
+  const COMBAT_TALENT_IDS = new Set(COMBAT_TALENTS.map((talent) => talent.id));
+
   const ACCESSORIES = {
     none: { name: "无", armor: 0, qi: 0, move: 0 },
     feather: { name: "踏风结", armor: 0, qi: 0, move: 1 },
@@ -187,6 +195,7 @@
         accessory: hero.accessory,
         skills: [...hero.skills],
         talents: [],
+        combatTalent: null,
       };
     });
     return loadouts;
@@ -265,6 +274,7 @@
     next.skills = unique;
     const talentIds = new Set(hero.talents.map((talent) => talent.id));
     next.talents = Array.isArray(next.talents) ? next.talents.filter((id) => talentIds.has(id)) : [];
+    if (!COMBAT_TALENT_IDS.has(next.combatTalent)) next.combatTalent = null;
     game.loadouts[heroId] = next;
   }
 
@@ -285,6 +295,21 @@
     return WEAPONS[weaponId]?.attackPattern || "range";
   }
 
+  function unitWeapon(unit, loadouts) {
+    const id = unit.team === "hero" ? loadouts[unit.heroId]?.weapon : unit.weaponId;
+    return WEAPONS[id];
+  }
+
+  function isMeleeWeapon(unit, loadouts) {
+    const type = unitWeapon(unit, loadouts)?.type;
+    return type !== "crossbow" && type !== "darts";
+  }
+
+  function isRangedWeapon(unit, loadouts) {
+    const type = unitWeapon(unit, loadouts)?.type;
+    return type === "crossbow" || type === "darts";
+  }
+
   function attackLine(battle, actor, target, loadouts) {
     const pattern = weaponAttackPattern(actor, loadouts);
     const dx = target.x - actor.x;
@@ -292,6 +317,8 @@
     if (pattern === "adjacent") return Math.abs(dx) + Math.abs(dy) === 1 ? [target] : null;
     if (pattern === "line") {
       if ((dx !== 0 && dy !== 0) || (dx === 0 && dy === 0) || Math.abs(dx) + Math.abs(dy) < 2) return null;
+      const pierces = actor.team === "hero" && loadouts[actor.heroId]?.combatTalent === "ranged_pierce";
+      if (pierces) return target.alive ? [target] : null;
       const stepX = Math.sign(dx);
       const stepY = Math.sign(dy);
       const cells = [];
@@ -312,14 +339,19 @@
     const pattern = weaponAttackPattern(actor, game.loadouts);
     const lineCells = new Set();
     const targetIds = new Set();
+    const affectedIds = new Set();
     const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const pierces = actor.team === "hero" && game.loadouts[actor.heroId]?.combatTalent === "ranged_pierce";
     if (pattern === "adjacent") {
       directions.forEach(([dx, dy]) => {
         const x = actor.x + dx;
         const y = actor.y + dy;
         const occupant = battle.units.find((unit) => unit.x === x && unit.y === y);
         if (!occupant && inBounds(x, y) && !battle.terrain.includes(positionKey(x, y))) lineCells.add(positionKey(x, y));
-        if (occupant?.alive && occupant.team !== actor.team) targetIds.add(occupant.id);
+        if (occupant?.alive && occupant.team !== actor.team) {
+          targetIds.add(occupant.id);
+          affectedIds.add(occupant.id);
+        }
       });
     } else if (pattern === "line") {
       directions.forEach(([dx, dy]) => {
@@ -327,17 +359,18 @@
           const x = actor.x + dx * step;
           const y = actor.y + dy * step;
           const key = positionKey(x, y);
-          if (battle.terrain.includes(key)) break;
+          if (battle.terrain.includes(key) && !pierces) break;
           const occupant = battle.units.find((unit) => unit.x === x && unit.y === y);
           if (occupant) {
             if (step >= 2 && occupant.alive) targetIds.add(occupant.id);
-            break;
+            if (occupant.alive) affectedIds.add(occupant.id);
+            if (!pierces) break;
           }
-          if (step >= 2) lineCells.add(key);
+          if (step >= 2 || pierces) lineCells.add(key);
         }
       });
     }
-    return { lineCells, targetIds };
+    return { lineCells, targetIds, affectedIds };
   }
 
   function canAttackTarget(game, actor, target) {
@@ -355,7 +388,7 @@
       speed: data.speed, apBase: data.ap, move: data.move, power: data.power, range: data.range,
       kind: data.kind || "hero", qi: data.maxQi || 0, maxQi: data.maxQi || 0,
       alive: true, guarding: false, guardAllyId: null, staggered: false,
-      staggerUsed: false,
+      staggerUsed: false, blockNextPhysical: false, rooted: false,
       exposed: false, movedThisTurn: false, thrownWeapon: null, movedThenAttacked: false,
       attacksThisTurn: 0, skillsUsedThisTurn: [], ...extra,
     };
@@ -570,13 +603,19 @@
     return true;
   }
 
-  function applyDamage(battle, attacker, target, base, skillId = null) {
+  function applyDamage(battle, attacker, target, base, skillId = null, amount = 1) {
     if (!target.alive) return { hit: false, damage: 0 };
-    const incoming = 1;
+    if (target.blockNextPhysical) {
+      target.blockNextPhysical = false;
+      battle.stats.hits += 1;
+      pushLog(battle, `${target.name}格挡了${attacker.name}的攻击。`);
+      return { hit: true, damage: 0, blocked: true, chance: 100 };
+    }
+    const incoming = amount;
     target.hp -= incoming;
     battle.stats.hits += 1;
     battle.stats.damage += incoming;
-    pushLog(battle, `${attacker.name}攻击${target.name}，造成 1 点伤害。`);
+    pushLog(battle, `${attacker.name}攻击${target.name}，造成 ${incoming} 点伤害。`);
     removeUnitIfDown(battle, target);
     return { hit: true, damage: incoming, chance: 100 };
   }
@@ -586,6 +625,17 @@
       .filter(([x, y]) => !isBlocked(battle, x, y, from.id))
       .sort((a, b) => Math.abs(a[0] - from.x) + Math.abs(a[1] - from.y) - (Math.abs(b[0] - from.x) + Math.abs(b[1] - from.y)));
     return candidates.length ? { x: candidates[0][0], y: candidates[0][1] } : null;
+  }
+
+  function piercingLineTargets(battle, actor, target) {
+    const dx = Math.sign(target.x - actor.x);
+    const dy = Math.sign(target.y - actor.y);
+    const targets = [];
+    for (let x = actor.x + dx, y = actor.y + dy; inBounds(x, y); x += dx, y += dy) {
+      const unit = battle.units.find((candidate) => candidate.alive && candidate.x === x && candidate.y === y);
+      if (unit) targets.push(unit);
+    }
+    return targets;
   }
 
   function performAttack(game, targetId, skillId = null) {
@@ -632,7 +682,23 @@
       battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
     }
     const base = skill ? skill.damage : actor.power;
-    const result = applyDamage(battle, actor, target, base, skillId);
+    const combatTalent = actor.team === "hero" ? game.loadouts[actor.heroId].combatTalent : null;
+    const pierces = attackPattern === "line" && combatTalent === "ranged_pierce";
+    const victims = pierces ? piercingLineTargets(battle, actor, target) : [target];
+    const critical = combatTalent === "melee_burst" && isMeleeWeapon(actor, game.loadouts) && roll(battle) < 0.5;
+    const result = victims.reduce((lastResult, victim) => {
+      const hit = applyDamage(battle, actor, victim, base, skillId, critical ? 2 : 1);
+      if (hit.hit && !hit.blocked && combatTalent === "ranged_root" && isRangedWeapon(actor, game.loadouts) && victim.team === "enemy" && victim.alive) {
+        victim.rooted = true;
+        pushLog(battle, `${victim.name}被缠绕，下回合无法移动。`);
+      }
+      return lastResult?.hit ? lastResult : hit;
+    }, null);
+    if (critical && result?.hit && !result.blocked) pushLog(battle, `${actor.name}的重创天赋触发，造成双倍伤害。`);
+    if (combatTalent === "melee_guard" && isMeleeWeapon(actor, game.loadouts)) {
+      actor.blockNextPhysical = true;
+      pushLog(battle, `${actor.name}卸力蓄势，可格挡下一次物理攻击。`);
+    }
     actor.attacksThisTurn += 1;
     battle.stats.actions += 1;
     if (result.hit) {
@@ -706,6 +772,7 @@
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    if (actor.rooted) return { ok: false, message: "被缠绕，本回合无法移动。" };
     const skill = skillId ? SKILLS[skillId] : null;
     if (skillId && (!skillAllowed(game, actor, skillId) || skill.effect !== "move")) return { ok: false, message: "移动招式无效。" };
     if (actor.thrownWeapon && x === actor.thrownWeapon.x && y === actor.thrownWeapon.y && distance(actor, { x, y }) <= 1) {
@@ -791,7 +858,13 @@
     const battle = game.battle;
     if (!battle.result) {
       const actor = activeUnit(battle);
-      if (!actor || actor.ap <= 0) advanceTurn(game);
+      if (!actor || actor.ap <= 0) {
+        if (actor?.rooted) {
+          actor.rooted = false;
+          pushLog(battle, `${actor.name}挣脱了缠绕。`);
+        }
+        advanceTurn(game);
+      }
     }
     if (battle.result) finalizeBattle(game);
     if (battle.result) return { ok: true, result: battle.result };
@@ -815,6 +888,10 @@
     const actor = activeUnit(game.battle);
     if (!canAct(game.battle, actor)) return { ok: false, message: "当前没有可结束的行动。" };
     actor.ap = 0;
+    if (actor.rooted) {
+      actor.rooted = false;
+      pushLog(game.battle, `${actor.name}的缠绕效果结束。`);
+    }
     pushLog(game.battle, `${actor.name}结束本回合行动。`);
     advanceTurn(game);
     if (game.battle.result) finalizeBattle(game);
@@ -886,10 +963,12 @@
       enemy.recovery = Math.max(enemy.recovery, 1);
       pushLog(battle, `${enemy.name}被迟滞，行动中断。`);
       recordPresentation("wait");
+      enemy.rooted = false;
       return;
     }
     if (enemy.kind === "boss") {
       runBossTurn(gameOrBattle, enemy);
+      enemy.rooted = false;
       return;
     }
     let actions = enemy.ap;
@@ -903,6 +982,10 @@
         applyDamage(battle, enemy, attackTarget, enemy.power);
         recordPresentation("attack");
         actions -= 1;
+      } else if (enemy.rooted) {
+        pushLog(battle, `${enemy.name}被缠绕，无法移动。`);
+        recordPresentation("wait");
+        break;
       } else {
         const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
         const candidates = [];
@@ -925,6 +1008,7 @@
         } else break;
       }
     }
+    enemy.rooted = false;
   }
 
   function nearestHero(battle, from) {
@@ -971,6 +1055,7 @@
 
   function getReachableCells(battle, unit, maxMove) {
     const result = [];
+    if (unit.rooted) return result;
     for (let y = 0; y < ROWS; y += 1) {
       for (let x = 0; x < COLS; x += 1) {
         if ((x === unit.x && y === unit.y) || isBlocked(battle, x, y, unit.id)) continue;
@@ -1034,7 +1119,7 @@
   }
 
   return {
-    COLS, ROWS, HEROES: PLAYABLE_HEROES, WEAPONS, ACCESSORIES, SKILLS, ENEMIES, MAPS,
+    COLS, ROWS, HEROES: PLAYABLE_HEROES, WEAPONS, ACCESSORIES, SKILLS, ENEMIES, MAPS, COMBAT_TALENTS,
     createGame, startEncounter, sanitizeLoadout, heroData, speedForHero, actionPointsForSpeed,
     skillRangeFor,
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,

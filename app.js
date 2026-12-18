@@ -78,6 +78,12 @@
           <div class="hero-stats"><b>${speed} 速</b><small>${E.actionPointsForSpeed(speed)} 行动点 · 2 气血</small></div>
         </div>
         <div class="innate">兵器：${escapeHtml(weapon.name)} · 移动 ${weapon.move} 格 · ${weaponRule(weapon)}</div>
+        <div class="combat-talent-pick"><div class="talent-title">选择一级天赋</div><div class="combat-talent-grid">
+          <label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="" data-hero-id="${hero.id}" data-combat-talent ${game.loadouts[hero.id].combatTalent ? "" : "checked"}>
+            <span><b>暂不选择</b><small>保留空位</small></span></label>
+          ${E.COMBAT_TALENTS.map((talent) => `<label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="${talent.id}" data-hero-id="${hero.id}" data-combat-talent ${game.loadouts[hero.id].combatTalent === talent.id ? "checked" : ""}>
+            <span><small>${talent.tree}天赋树</small><b>${escapeHtml(talent.name)}</b><small>${escapeHtml(talent.description)}</small></span></label>`).join("")}
+        </div></div>
       </article>`;
     }).join("");
     return `${header()}<main class="layout">
@@ -171,10 +177,12 @@
     const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
-    return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血">
+    const effectLabel = unit.rooted ? " · 缠绕（本回合无法移动）" : unit.blockNextPhysical ? " · 卸力（格挡下一次物理攻击）" : "";
+    return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}${unit.rooted ? " rooted-unit" : ""}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血${effectLabel}">
       <canvas class="sprite" width="64" height="64" data-unit="${unit.id}" aria-hidden="true"></canvas>
       <span class="hp-mini"><i style="width:${Math.max(0, (unit.hp / unit.maxHp) * 100)}%"></i></span>
       <span class="unit-name">${escapeHtml(unit.name)}</span>
+      ${unit.rooted ? '<span class="unit-effect" aria-label="缠绕">缠</span>' : ""}
     </div>`;
   }
 
@@ -222,6 +230,10 @@
       : 0;
     const rangeCells = weaponPreview?.lineCells || (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
     const targetCells = new Set(boardModeTargets(battle, boardMode, actor));
+    const impactCells = new Set((weaponPreview?.affectedIds || [])
+      .map((id) => E.unitById(battle, id))
+      .filter(Boolean)
+      .map((unit) => E.positionKey(unit.x, unit.y)));
     let cells = "";
     for (let y = 0; y < E.ROWS; y += 1) {
       for (let x = 0; x < E.COLS; x += 1) {
@@ -230,7 +242,7 @@
         const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
         const isFriendlyFire = targetCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
-        const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
+        const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", impactCells.has(key) ? "attack-impact" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
         cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
       }
@@ -252,7 +264,8 @@
     const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
     const hpPercent = Math.max(0, actor.hp / actor.maxHp * 100);
     const apTotal = E.actionPointsForSpeed(actor.speed);
-    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small></div></div>
+    const effect = actor.rooted ? "缠绕中 · 本回合无法移动" : actor.blockNextPhysical ? "卸力 · 可格挡下一次物理攻击" : "";
+    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small>${effect ? `<small class="combat-effect">${effect}</small>` : ""}</div></div>
       <div class="meter-label"><span>气血</span><span>${actor.hp} / ${actor.maxHp}</span></div><div class="meter"><i style="width:${hpPercent}%"></i></div>
       <div class="ap-row">${Array.from({ length: apTotal }, (_, index) => `<i class="ap-pip ${index >= actor.ap ? "spent" : ""}"></i>`).join("")}<span class="ap-label">行动 ${actor.ap} / ${apTotal}</span></div>`;
   }
@@ -267,7 +280,7 @@
     const hero = activeHeroCharacter(actor);
     const buttons = [
       actionButton("basic-attack", "⚔", "普通攻击", "1 行动", { kind: "attack" }, actor.ap < 1 || !!actor.thrownWeapon, "点击后选择攻击距离内的敌人"),
-      actionButton("move", "↗", "移动", `1 行动 · ${actor.move} 格`, { kind: "move" }, actor.ap < 1, "选择高亮的可达格"),
+      actionButton("move", "↗", "移动", actor.rooted ? "本回合受缠绕" : `1 行动 · ${actor.move} 格`, { kind: "move" }, actor.ap < 1 || actor.rooted, actor.rooted ? "缠绕期间无法移动" : "选择高亮的可达格"),
     ];
     return `${hero ? heroActivePanel(actor) : ""}
       <div class="meter-label"><span>当前行动</span><span>${escapeHtml(actor.epithet || "")}</span></div>
@@ -291,15 +304,23 @@
   function modeHint(actor) {
     if (!boardMode) return `浅绿格可直接移动；选择攻击后点击范围内敌人。剩余 <b>${actor.ap}</b> 点行动。`;
     if (boardMode.kind === "move") return `选择浅绿色可达格；${boardMode.skillId ? "轻功移动四格。" : `本次最多 ${actor.move} 格。`}`;
+    const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
     if (boardMode.kind === "attack" && !boardMode.skillId) {
-      const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
-      return weapon.attackPattern === "line"
+      const talent = game.loadouts[actor.heroId].combatTalent;
+      return weapon.attackPattern === "line" && talent === "ranged_pierce"
+        ? "弩沿上下左右贯穿整条射线；穿过障碍与单位，命中沿途所有人（包括队友）。目标需距你至少两格。"
+        : weapon.attackPattern === "line"
         ? "弩沿上下左右射击，至少两格；地形、尸体和第一个单位会挡住弩箭，队友也会受伤。"
         : weapon.attackPattern === "adjacent"
           ? "匕首只能攻击上下左右相邻一格。"
           : "点击攻击范围内的敌人。";
     }
-    return "点击红棕范围内的敌人立即攻击，固定造成 1 格伤害。";
+    const talent = game.loadouts[actor.heroId].combatTalent;
+    const weaponType = weapon.type;
+    if (talent === "melee_burst" && weaponType !== "crossbow" && weaponType !== "darts") return "点击攻击范围内的敌人；近战攻击有 50% 概率造成 2 点伤害。";
+    if (talent === "melee_guard" && weaponType !== "crossbow" && weaponType !== "darts") return "点击攻击范围内的敌人；近战攻击后获得一次格挡，抵消下一次物理攻击。";
+    if (talent === "ranged_root" && (weaponType === "crossbow" || weaponType === "darts")) return "点击攻击范围内的敌人；远程命中会使敌人下回合无法移动。";
+    return "点击红棕范围内的敌人立即攻击，造成 1 点伤害。";
   }
 
   function battleScreen() {
@@ -372,6 +393,10 @@
   }
 
   function bindSetupEvents() {
+    document.querySelectorAll("[data-combat-talent]").forEach((input) => input.addEventListener("change", () => {
+      E.sanitizeLoadout(game, input.dataset.heroId, { combatTalent: input.value || null });
+      render();
+    }));
     document.getElementById("start-battle")?.addEventListener("click", () => {
       boardMode = null;
       E.startEncounter(game, game.encounter === "boss" ? "boss" : "skirmish");

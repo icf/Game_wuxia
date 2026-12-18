@@ -68,6 +68,15 @@ h3 { margin: 0; font-size: 14px; }
 .hero-stats b { color: var(--gold); font-size: 14px; }
 .hero-stats small { display: block; color: var(--muted); font-size: 10px; }
 .innate { padding: 7px 8px; margin-bottom: 9px; border-left: 2px solid var(--gold); background: #282c25; color: #d9d1b8; font-size: 11px; }
+.combat-talent-pick { margin-top: 9px; }
+.combat-talent-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.combat-talent-choice { min-width: 0; display: flex; gap: 6px; align-items: flex-start; padding: 6px; border: 1px solid #36403a; background: #1a211e; cursor: pointer; }
+.combat-talent-choice:has(input:checked) { border-color: #887443; background: #29281f; }
+.combat-talent-choice input { flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--gold); }
+.combat-talent-choice span { min-width: 0; }
+.combat-talent-choice b,.combat-talent-choice small { display: block; }
+.combat-talent-choice b { margin: 2px 0; color: #e6ddbf; font-size: 10px; }
+.combat-talent-choice small { color: var(--muted); font-size: 9px; line-height: 1.35; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 8px; }
 .field label,.talent-title { display: block; margin: 0 0 4px; color: var(--muted); font-size: 10px; }
 select {
@@ -135,6 +144,7 @@ select {
 .tile.terrain::after { content: ""; width: 56%; height: 56%; border: 2px solid #56645a; background: #3e4a41; box-shadow: 3px 3px #252e29; }
 .tile.reachable { background: #849360 !important; box-shadow: inset 0 0 0 2px #c8d791; }
 .tile.attack-range { background: #735749 !important; box-shadow: inset 0 0 0 1px #bb8863; }
+.tile.attack-impact { background: #936746 !important; box-shadow: inset 0 0 0 2px #f2d08a; }
 .tile.attackable { background: #a75f48 !important; box-shadow: inset 0 0 0 2px #f0b275; }
 .tile.friendly-fire { background: #8e4765 !important; box-shadow: inset 0 0 0 2px #f19fc0; }
 .tile.warning { background: #ac5148 !important; box-shadow: inset 0 0 0 3px #edb466; animation: warn .75s steps(2,end) infinite; }
@@ -170,6 +180,7 @@ select {
 .hp-mini i { display: block; height: 100%; background: #83c58d; }
 .unit.enemy .hp-mini i { background: #e67d61; }
 .unit-name { position: absolute; bottom: -17px; z-index: 2; white-space: nowrap; color: #fff4dc; font: 9px/1 "Microsoft YaHei",sans-serif; text-shadow: 1px 1px #17201a,-1px -1px #17201a; }
+.unit-effect { position: absolute; top: -5px; right: -5px; z-index: 3; width: 16px; height: 16px; display: grid; place-items: center; border: 1px solid #b7d8a0; background: #314c39; color: #e5f2c8; font: 9px/1 "Microsoft YaHei",sans-serif; }
 .weapons-on-ground { position: absolute; z-index: 2; color: #f4d478; font-size: 17px; text-shadow: 1px 2px #222; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: #1119; }
 .confirm-dialog { width: min(360px, 100%); padding: 20px; border: 2px solid var(--gold); background: #202721; box-shadow: 4px 5px #101510; color: #f3ead5; }
@@ -183,6 +194,7 @@ select {
 .active-info .portrait { width: 36px; height: 36px; flex-basis: 36px; font-size: 19px; }
 .active-info strong { font-size: 12px; }
 .active-info small { display: block; color: var(--muted); font-size: 10px; }
+.active-info small.combat-effect { color: #edcb82; }
 .meter-label { display: flex; justify-content: space-between; margin: 8px 0 3px; color: var(--muted); font-size: 9px; }
 .meter { height: 6px; background: #111614; border: 1px solid #303b35; }
 .meter i { display: block; height: 100%; background: #84bd90; }

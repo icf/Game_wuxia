@@ -178,6 +178,114 @@ test("crossbow shots stop at the first unit and terrain", () => {
   assert.equal(E.canAttackTarget(game, qin, first), false);
 });
 
+test("loadout accepts only one level-one combat talent", () => {
+  const game = E.createGame();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "melee_guard" });
+  assert.equal(game.loadouts.qin.combatTalent, "melee_guard");
+  E.sanitizeLoadout(game, "qin", { combatTalent: "unknown" });
+  assert.equal(game.loadouts.qin.combatTalent, null);
+  assert.equal(E.COMBAT_TALENTS.length, 4);
+});
+
+test("melee guard blocks the next physical hit", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "melee_guard" });
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const bruiser = E.unitById(battle, "bruiser-0");
+  E.unitById(battle, "archer-1").alive = false;
+  qin.x = 3;
+  qin.y = 2;
+  bruiser.x = 4;
+  bruiser.y = 2;
+  bruiser.ap = 1;
+  battle.order = [qin.id, bruiser.id, "yue"];
+  battle.turnIndex = 0;
+  battle.activeId = qin.id;
+
+  assert.equal(E.performAttack(game, bruiser.id).ok, true);
+  assert.equal(qin.blockNextPhysical, true);
+  E.endTurn(game);
+  assert.equal(qin.hp, 2);
+  assert.equal(qin.blockNextPhysical, false);
+  assert.ok(battle.log.some((entry) => entry.includes("格挡了")));
+});
+
+test("melee burst talent can deal two damage", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "melee_burst" });
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const target = E.unitById(battle, "bruiser-0");
+  qin.x = 3;
+  qin.y = 2;
+  qin.ap = 2;
+  target.x = 4;
+  target.y = 2;
+  battle.activeId = qin.id;
+  battle.turnIndex = battle.order.indexOf(qin.id);
+  battle.randomSeed = 1;
+
+  E.performAttack(game, target.id);
+  assert.equal(target.alive, false);
+  assert.equal(battle.stats.damage, 2);
+});
+
+test("ranged root prevents enemy movement for its next turn", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "yue", { combatTalent: "ranged_root" });
+  const battle = game.battle;
+  const yue = E.unitById(battle, "yue");
+  const archer = E.unitById(battle, "archer-1");
+  E.unitById(battle, "bruiser-0").alive = false;
+  yue.x = 2;
+  yue.y = 2;
+  yue.ap = 3;
+  archer.x = 2;
+  archer.y = 4;
+  battle.order = [yue.id, archer.id, "qin"];
+  battle.turnIndex = 0;
+  battle.activeId = yue.id;
+
+  assert.equal(E.performAttack(game, archer.id).ok, true);
+  assert.equal(archer.rooted, true);
+  assert.equal(E.moveUnit(game, 3, 2).ok, true);
+  E.endTurn(game);
+  assert.deepEqual([archer.x, archer.y], [2, 4]);
+  assert.equal(archer.rooted, false);
+  assert.ok(battle.log.some((entry) => entry.includes("缠绕，无法移动")));
+});
+
+test("ranged pierce damages every person through terrain on its line", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "ranged_pierce" });
+  game.loadouts.qin.weapon = "crossbow";
+  const battle = E.startEncounter(game);
+  const qin = E.unitById(battle, "qin");
+  const yue = E.unitById(battle, "yue");
+  const bruiser = E.unitById(battle, "bruiser-0");
+  const archer = E.unitById(battle, "archer-1");
+  qin.x = 1;
+  qin.y = 3;
+  qin.ap = 2;
+  yue.x = 2;
+  yue.y = 3;
+  bruiser.x = 5;
+  bruiser.y = 3;
+  archer.x = 7;
+  archer.y = 3;
+  battle.terrain.push(E.positionKey(4, 3));
+  battle.activeId = qin.id;
+  battle.turnIndex = battle.order.indexOf(qin.id);
+
+  assert.equal(E.canAttackTarget(game, qin, bruiser), true);
+  const preview = E.attackPreview(game, qin);
+  assert.ok(preview.affectedIds.has(yue.id));
+  assert.ok(preview.affectedIds.has(archer.id));
+  assert.equal(E.performAttack(game, bruiser.id).ok, true);
+  assert.deepEqual([yue.hp, bruiser.hp, archer.hp], [1, 1, 1]);
+});
+
 test("the boss also has two health and attacks through its warning area", () => {
   const game = setup("boss");
   const boss = game.battle.units.find((unit) => unit.kind === "boss");
