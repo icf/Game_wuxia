@@ -99,6 +99,9 @@ test("every attack always removes exactly one health", () => {
   assert.equal(E.performAttack(game, target.id).ok, true);
   assert.equal(target.alive, false);
   assert.ok(battle.deathEvents.some((event) => event.unitId === target.id));
+  assert.equal(E.findPath(battle, qin, target.x, target.y), null);
+  const corpseAdjacent = E.findPath(battle, qin, target.x - 1, target.y);
+  assert.ok(corpseAdjacent);
   assert.equal(battle.stats.hits, 2);
   assert.equal(battle.stats.damage, 2);
 });

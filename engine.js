@@ -402,7 +402,7 @@
 
   function isBlocked(battle, x, y, ignoreId = null) {
     if (!inBounds(x, y) || battle.terrain.includes(positionKey(x, y))) return true;
-    return battle.units.some((unit) => unit.alive && unit.id !== ignoreId && unit.x === x && unit.y === y);
+    return battle.units.some((unit) => unit.id !== ignoreId && unit.x === x && unit.y === y);
   }
 
   function findPath(battle, unit, tx, ty, limit = Infinity) {

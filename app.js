@@ -8,6 +8,7 @@
   let undoStack = [];
   let confirmEndTurn = false;
   let enemyPresentationPlaying = false;
+  const deathAnimationPlayed = new Set();
 
   const GLYPHS = { qin: "秦", yue: "岳", lan: "兰", fei: "费" };
 
@@ -157,7 +158,9 @@
   }
 
   function renderUnit(unit, activeId) {
-    const deathClass = !unit.alive && game.battle.deathEvents.some((event) => event.unitId === unit.id) ? " death-fall" : "";
+    const newlyDead = !unit.alive && game.battle.deathEvents.some((event) => event.unitId === unit.id);
+    const deathClass = newlyDead && !deathAnimationPlayed.has(unit.id) ? " death-fall" : "";
+    if (deathClass) deathAnimationPlayed.add(unit.id);
     const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
@@ -211,9 +214,7 @@
         const key = E.positionKey(x, y);
         const terrain = battle.terrain.includes(key);
         const cover = battle.cover.includes(key);
-        const unit = battle.units.find((candidate) => candidate.alive && candidate.x === x && candidate.y === y)
-          || battle.units.find((candidate) => !candidate.alive && candidate.x === x && candidate.y === y
-            && battle.deathEvents.some((event) => event.unitId === candidate.id));
+        const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
         const classes = ["tile", terrain ? "terrain" : "", cover ? "cover" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
