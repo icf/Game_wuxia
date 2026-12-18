@@ -227,11 +227,10 @@
       for (let x = 0; x < E.COLS; x += 1) {
         const key = E.positionKey(x, y);
         const terrain = battle.terrain.includes(key);
-        const cover = battle.cover.includes(key);
         const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
         const isFriendlyFire = targetCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
-        const classes = ["tile", terrain ? "terrain" : "", cover ? "cover" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
+        const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
         cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
       }
@@ -402,7 +401,7 @@
     render();
   }
 
-  function playActionAnimation(animation) {
+  async function playActionAnimation(animation) {
     if (!animation || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     if (animation.type === "move") {
       const unit = document.querySelector(`.sprite[data-unit="${animation.unitId}"]`)?.closest(".unit");
@@ -417,6 +416,7 @@
         unit.style.transition = "transform 240ms steps(5, end)";
         unit.style.transform = "";
       });
+      await wait(280);
       window.setTimeout(() => {
         unit.style.transition = "";
         unit.style.transform = "";
@@ -433,6 +433,7 @@
       attacker.style.setProperty("--lunge-y", `${Math.sign(to.top - from.top) * 5}px`);
       attacker.classList.add("attack-action");
       target.classList.add("hit-action");
+      await wait(360);
       window.setTimeout(() => {
         attacker.classList.remove("attack-action");
         target.classList.remove("hit-action");
@@ -472,19 +473,32 @@
     const finalPhase = game.phase;
     const finalOutcome = game.outcome;
     const finalStats = game.lastStats;
-    for (const event of events) {
+    game.battle = events[0].state;
+    game.phase = "combat";
+    game.outcome = null;
+    render();
+    document.querySelector(`.unit [data-unit="${events[0].unitId}"]`)?.closest(".unit")?.classList.add("enemy-thinking");
+    if (playerAnimation) await playActionAnimation(playerAnimation);
+    await wait(600);
+    for (const event of events.slice(1)) {
+      const previousUnit = event.type === "move"
+        ? document.querySelector(`.sprite[data-unit="${event.unitId}"]`)?.closest(".unit")
+        : null;
+      const previousPosition = previousUnit?.getBoundingClientRect();
       game.battle = event.state;
       game.phase = "combat";
       game.outcome = null;
       render();
       document.querySelector(`.unit [data-unit="${event.unitId}"]`)?.closest(".unit")?.classList.add("enemy-thinking");
-      if (event.type === "attack") {
+      if (event.type === "move" && previousPosition) {
+        await playActionAnimation({ type: "move", unitId: event.unitId, from: previousPosition });
+      } else if (event.type === "attack") {
         const latest = event.state.log[0];
         const targetMatch = latest?.match(/攻击(.+?)，造成/);
         const target = event.state.units.find((unit) => unit.name === targetMatch?.[1]);
-        if (target) playActionAnimation({ type: "attack", attackerId: event.unitId, targetId: target.id });
+        if (target) await playActionAnimation({ type: "attack", attackerId: event.unitId, targetId: target.id });
       }
-      await wait(event.type === "begin" ? 600 : event.type === "move" ? 420 : 700);
+      await wait(event.type === "move" ? 420 : 700);
     }
     game.battle = finalBattle;
     game.phase = finalPhase;
@@ -492,7 +506,6 @@
     game.lastStats = finalStats;
     enemyPresentationPlaying = false;
     render();
-    playActionAnimation(playerAnimation);
   }
 
   function handleCellClick(button) {

@@ -166,7 +166,6 @@
     skirmish: {
       title: "山道遭遇",
       terrain: [[4, 2], [5, 2], [4, 5], [5, 5]],
-      cover: [[2, 1], [7, 6]],
       heroes: [[1, 2], [1, 5]],
       enemies: [
         ["bruiser", 8, 2], ["archer", 8, 5],
@@ -175,7 +174,6 @@
     boss: {
       title: "寨中校场",
       terrain: [[4, 1], [5, 1], [4, 6], [5, 6]],
-      cover: [[2, 3], [7, 4]],
       heroes: [[1, 2], [1, 5]],
       enemies: [["boss", 8, 3]],
     },
@@ -397,7 +395,7 @@
     const units = [...heroes, ...enemies];
     const battle = {
       title: map.title, encounter, round: 1, units, terrain: map.terrain.map(([x, y]) => positionKey(x, y)),
-      cover: map.cover.map(([x, y]) => positionKey(x, y)), order: [], turnIndex: 0, activeId: null,
+      order: [], turnIndex: 0, activeId: null,
       log: [], result: null, randomSeed: encounter === "boss" ? 127863 : 719311,
       deathEvents: [],
       stats: { actions: 0, hits: 0, misses: 0, damage: 0, skills: {} },
@@ -529,12 +527,6 @@
   function accuracyFor(battle, attacker, target, skillId = null) {
     let chance = 92;
     const skill = skillId ? SKILLS[skillId] : null;
-    if (battle.cover.includes(positionKey(target.x, target.y))) {
-      const attackerHero = attacker.team === "hero" ? heroData(attacker.heroId) : null;
-      const loadout = attackerHero && unitLoadout(battle, attacker.heroId);
-      const rangedWeapon = attackerHero && WEAPONS[loadout.weapon].type === "darts";
-      if (!rangedWeapon) chance -= 20;
-    }
     if (skill && skill.range >= 4 && distance(attacker, target) > 3) {
       const loadout = attacker.team === "hero" ? unitLoadout(battle, attacker.heroId) : null;
       if (!loadout?.talents.includes("steady_hand")) chance -= 8;
