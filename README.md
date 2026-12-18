@@ -7,7 +7,7 @@
 在 PowerShell 中运行：
 
 ```powershell
-cd C:\_icf\icf_lib_AI_agent\paper_write\AFQMC_VAFQMC_active_space\jianghu-skirmish
+cd C:\_icf\Game_wuxia
 node .\serve.js
 ```
 
