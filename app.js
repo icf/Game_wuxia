@@ -22,6 +22,12 @@
     return E.WEAPONS[game.loadouts[hero.id].weapon];
   }
 
+  function weaponRule(weapon) {
+    if (weapon.attackPattern === "adjacent") return "上下左右相邻一格";
+    if (weapon.attackPattern === "line") return "直线两格起射 · 命中首个单位";
+    return `攻击距离 ${weapon.range} 格`;
+  }
+
   function heroSpeed(hero) {
     return E.speedForHero(hero, game.loadouts[hero.id]);
   }
@@ -71,7 +77,7 @@
           <div class="hero-name"><h2>${escapeHtml(hero.name)}</h2><div>${escapeHtml(hero.epithet)}</div></div>
           <div class="hero-stats"><b>${speed} 速</b><small>${E.actionPointsForSpeed(speed)} 行动点 · 2 气血</small></div>
         </div>
-        <div class="innate">兵器：${escapeHtml(weapon.name)} · 移动 ${weapon.move} 格 · 攻击距离 ${weapon.range} 格</div>
+        <div class="innate">兵器：${escapeHtml(weapon.name)} · 移动 ${weapon.move} 格 · ${weaponRule(weapon)}</div>
       </article>`;
     }).join("");
     return `${header()}<main class="layout">
@@ -174,6 +180,12 @@
 
   function boardModeTargets(battle, mode, actor) {
     if (!mode || mode.kind === "move") return [];
+    if (mode.kind === "attack" && !mode.skillId) {
+      return [...E.attackPreview(game, actor).targetIds]
+        .map((id) => E.unitById(battle, id))
+        .filter(Boolean)
+        .map((unit) => E.positionKey(unit.x, unit.y));
+    }
     const skill = mode.skillId ? E.SKILLS[mode.skillId] : null;
     const range = skill ? E.skillRangeFor(game, actor, mode.skillId) : actor.range;
     return E.livingUnits(battle, mode.kind === "ally" ? "hero" : "enemy")
@@ -204,10 +216,11 @@
       if (actor.thrownWeapon) reachable.add(E.positionKey(actor.thrownWeapon.x, actor.thrownWeapon.y));
     }
     const skill = boardMode?.skillId ? E.SKILLS[boardMode.skillId] : null;
-    const attackRange = boardMode?.kind === "attack"
+    const weaponPreview = boardMode?.kind === "attack" && !boardMode.skillId ? E.attackPreview(game, actor) : null;
+    const attackRange = boardMode?.kind === "attack" && boardMode.skillId
       ? (skill ? E.skillRangeFor(game, actor, boardMode.skillId) : actor.range)
       : 0;
-    const rangeCells = actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set();
+    const rangeCells = weaponPreview?.lineCells || (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
     const targetCells = new Set(boardModeTargets(battle, boardMode, actor));
     let cells = "";
     for (let y = 0; y < E.ROWS; y += 1) {
@@ -217,7 +230,8 @@
         const cover = battle.cover.includes(key);
         const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
-        const classes = ["tile", terrain ? "terrain" : "", cover ? "cover" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
+        const isFriendlyFire = targetCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
+        const classes = ["tile", terrain ? "terrain" : "", cover ? "cover" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
         cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
       }
@@ -236,9 +250,10 @@
   }
 
   function heroActivePanel(actor) {
+    const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
     const hpPercent = Math.max(0, actor.hp / actor.maxHp * 100);
     const apTotal = E.actionPointsForSpeed(actor.speed);
-    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${actor.move} 格移动 · ${actor.range} 格攻击</small></div></div>
+    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small></div></div>
       <div class="meter-label"><span>气血</span><span>${actor.hp} / ${actor.maxHp}</span></div><div class="meter"><i style="width:${hpPercent}%"></i></div>
       <div class="ap-row">${Array.from({ length: apTotal }, (_, index) => `<i class="ap-pip ${index >= actor.ap ? "spent" : ""}"></i>`).join("")}<span class="ap-label">行动 ${actor.ap} / ${apTotal}</span></div>`;
   }
@@ -277,6 +292,14 @@
   function modeHint(actor) {
     if (!boardMode) return `浅绿格可直接移动；选择攻击后点击范围内敌人。剩余 <b>${actor.ap}</b> 点行动。`;
     if (boardMode.kind === "move") return `选择浅绿色可达格；${boardMode.skillId ? "轻功移动四格。" : `本次最多 ${actor.move} 格。`}`;
+    if (boardMode.kind === "attack" && !boardMode.skillId) {
+      const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
+      return weapon.attackPattern === "line"
+        ? "弩沿上下左右射击，至少两格；地形、尸体和第一个单位会挡住弩箭，队友也会受伤。"
+        : weapon.attackPattern === "adjacent"
+          ? "匕首只能攻击上下左右相邻一格。"
+          : "点击攻击范围内的敌人。";
+    }
     return "点击红棕范围内的敌人立即攻击，固定造成 1 格伤害。";
   }
 
@@ -507,11 +530,11 @@
       report(E.protectAlly(game, target.id, boardMode.skillId));
       return;
     }
-    if (target.team === "enemy") {
+    if (E.canAttackTarget(game, actor, target)) {
       const snapshot = JSON.stringify(battle);
       report(E.performAttack(game, target.id), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
     }
-    else toast("请选择敌人。");
+    else toast("目标不在兵器的有效攻击线上，或射线被阻挡。");
   }
 
   function bindBattleEvents() {

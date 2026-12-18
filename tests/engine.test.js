@@ -106,6 +106,75 @@ test("every attack always removes exactly one health", () => {
   assert.equal(battle.stats.damage, 2);
 });
 
+test("dagger attacks only an adjacent orthogonal enemy", () => {
+  const game = setup();
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const target = E.unitById(battle, "bruiser-0");
+  qin.x = 3;
+  qin.y = 3;
+  qin.ap = 2;
+  target.x = 4;
+  target.y = 3;
+  battle.activeId = qin.id;
+  battle.turnIndex = battle.order.indexOf(qin.id);
+
+  assert.equal(game.loadouts.qin.weapon, "dagger");
+  assert.equal(E.performAttack(game, target.id).ok, true);
+  assert.equal(target.hp, 1);
+  target.hp = 2;
+  target.alive = true;
+  qin.ap = 2;
+  target.x = 4;
+  target.y = 4;
+  assert.equal(E.performAttack(game, target.id).ok, false);
+});
+
+test("crossbow fires in a straight line from two cells and can hit an ally", () => {
+  const game = setup();
+  game.loadouts.qin.weapon = "crossbow";
+  const battle = E.startEncounter(game);
+  const qin = E.unitById(battle, "qin");
+  const yue = E.unitById(battle, "yue");
+  qin.x = 2;
+  qin.y = 3;
+  qin.ap = 2;
+  yue.x = 2;
+  yue.y = 6;
+  battle.activeId = qin.id;
+  battle.turnIndex = battle.order.indexOf(qin.id);
+
+  assert.equal(E.canAttackTarget(game, qin, yue), true);
+  assert.equal(E.performAttack(game, yue.id).ok, true);
+  assert.equal(yue.hp, 1);
+});
+
+test("crossbow shots stop at the first unit and terrain", () => {
+  const game = setup();
+  game.loadouts.qin.weapon = "crossbow";
+  const battle = E.startEncounter(game);
+  const qin = E.unitById(battle, "qin");
+  const first = E.unitById(battle, "bruiser-0");
+  const second = E.unitById(battle, "archer-1");
+  qin.x = 1;
+  qin.y = 3;
+  qin.ap = 2;
+  first.x = 4;
+  first.y = 3;
+  second.x = 7;
+  second.y = 3;
+  battle.activeId = qin.id;
+  battle.turnIndex = battle.order.indexOf(qin.id);
+
+  assert.equal(E.canAttackTarget(game, qin, first), true);
+  assert.equal(E.canAttackTarget(game, qin, second), false);
+  first.x = 6;
+  first.y = 2;
+  second.x = 7;
+  second.y = 2;
+  assert.equal(E.canAttackTarget(game, qin, first), false);
+});
+
 test("the boss also has two health and attacks through its warning area", () => {
   const game = setup("boss");
   const boss = game.battle.units.find((unit) => unit.kind === "boss");

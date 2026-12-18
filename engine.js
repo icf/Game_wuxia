@@ -14,6 +14,8 @@
   ];
 
   const WEAPONS = {
+    dagger: { name: "短匕", type: "dagger", speed: 0, power: 12, range: 1, move: 3, attackPattern: "adjacent" },
+    crossbow: { name: "轻弩", type: "crossbow", speed: 0, power: 12, range: Infinity, move: 3, attackPattern: "line" },
     greatblade: { name: "玄铁重刀", type: "heavy", speed: -2, power: 22, range: 1, move: 3 },
     ironstaff: { name: "熟铁长棍", type: "staff", speed: -1, power: 15, range: 2, move: 3 },
     sword: { name: "青锋剑", type: "blade", speed: 0, power: 16, range: 1, move: 3 },
@@ -97,7 +99,7 @@
   const HEROES = [
     {
       id: "qin", name: "秦砚", epithet: "重兵器 · 破阵", color: "#d26546",
-      baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["greatblade", "ironstaff"],
+      baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["dagger", "crossbow", "greatblade", "ironstaff"],
       accessory: "jade", skills: ["iron_break", "heavy_throw", "parry", "windstep"],
       innate: "力大无穷：装备重型兵器时，抵消其速度惩罚。",
       talents: [
@@ -110,7 +112,7 @@
     },
     {
       id: "yue", name: "岳青", epithet: "快剑 · 游击", color: "#77b78e",
-      baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["sword", "twinblades"],
+      baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["crossbow", "dagger", "sword", "twinblades"],
       accessory: "feather", skills: ["lunge", "crescent", "parry", "windstep"],
       innate: "剑走轻灵：追风刺命中后可贴近目标。",
       talents: [
@@ -154,8 +156,8 @@
   const PLAYABLE_HEROES = HEROES.slice(0, 2);
 
   const ENEMIES = {
-    bruiser: { name: "山匪刀手", epithet: "近战", color: "#c66b52", maxHp: 48, armor: 1, speed: 4, ap: 2, move: 3, power: 15, range: 1, kind: "melee" },
-    archer: { name: "山匪弩手", epithet: "远程", color: "#ac6b5a", maxHp: 34, armor: 0, speed: 6, ap: 2, move: 3, power: 12, range: 4, kind: "ranged" },
+    bruiser: { name: "山匪刀手", epithet: "近战", color: "#c66b52", maxHp: 48, armor: 1, speed: 4, ap: 2, move: 3, power: 15, range: 1, kind: "melee", weaponId: "dagger" },
+    archer: { name: "山匪弩手", epithet: "远程", color: "#ac6b5a", maxHp: 34, armor: 0, speed: 6, ap: 2, move: 3, power: 12, range: Infinity, kind: "ranged", weaponId: "crossbow" },
     guard: { name: "寨中护卫", epithet: "重防", color: "#9c665d", maxHp: 58, armor: 2, speed: 3, ap: 1, move: 2, power: 18, range: 1, kind: "melee" },
     boss: { name: "铁面寨主", epithet: "首领", color: "#c2483c", maxHp: 206, armor: 2, speed: 5, ap: 2, move: 3, power: 22, range: 1, kind: "boss" },
   };
@@ -280,6 +282,74 @@
     return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   }
 
+  function weaponAttackPattern(unit, loadouts) {
+    const weaponId = unit.team === "hero" ? loadouts[unit.heroId]?.weapon : unit.weaponId;
+    return WEAPONS[weaponId]?.attackPattern || "range";
+  }
+
+  function attackLine(battle, actor, target, loadouts) {
+    const pattern = weaponAttackPattern(actor, loadouts);
+    const dx = target.x - actor.x;
+    const dy = target.y - actor.y;
+    if (pattern === "adjacent") return Math.abs(dx) + Math.abs(dy) === 1 ? [target] : null;
+    if (pattern === "line") {
+      if ((dx !== 0 && dy !== 0) || (dx === 0 && dy === 0) || Math.abs(dx) + Math.abs(dy) < 2) return null;
+      const stepX = Math.sign(dx);
+      const stepY = Math.sign(dy);
+      const cells = [];
+      for (let x = actor.x + stepX, y = actor.y + stepY; x !== target.x || y !== target.y; x += stepX, y += stepY) {
+        const key = positionKey(x, y);
+        if (battle.terrain.includes(key) || battle.units.some((unit) => unit.x === x && unit.y === y)) return null;
+        cells.push({ x, y });
+      }
+      if (battle.terrain.includes(positionKey(target.x, target.y))) return null;
+      const firstUnit = battle.units.find((unit) => unit.x === target.x && unit.y === target.y);
+      return firstUnit?.alive && firstUnit.id === target.id ? [...cells, target] : null;
+    }
+    return distance(actor, target) <= actor.range ? [target] : null;
+  }
+
+  function attackPreview(game, actor) {
+    const battle = game.battle;
+    const pattern = weaponAttackPattern(actor, game.loadouts);
+    const lineCells = new Set();
+    const targetIds = new Set();
+    const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    if (pattern === "adjacent") {
+      directions.forEach(([dx, dy]) => {
+        const x = actor.x + dx;
+        const y = actor.y + dy;
+        const occupant = battle.units.find((unit) => unit.x === x && unit.y === y);
+        if (!occupant && inBounds(x, y) && !battle.terrain.includes(positionKey(x, y))) lineCells.add(positionKey(x, y));
+        if (occupant?.alive && occupant.team !== actor.team) targetIds.add(occupant.id);
+      });
+    } else if (pattern === "line") {
+      directions.forEach(([dx, dy]) => {
+        for (let step = 1; inBounds(actor.x + dx * step, actor.y + dy * step); step += 1) {
+          const x = actor.x + dx * step;
+          const y = actor.y + dy * step;
+          const key = positionKey(x, y);
+          if (battle.terrain.includes(key)) break;
+          const occupant = battle.units.find((unit) => unit.x === x && unit.y === y);
+          if (occupant) {
+            if (step >= 2 && occupant.alive) targetIds.add(occupant.id);
+            break;
+          }
+          lineCells.add(key);
+        }
+      });
+    }
+    return { lineCells, targetIds };
+  }
+
+  function canAttackTarget(game, actor, target) {
+    if (!game.battle || !target?.alive) return false;
+    const pattern = weaponAttackPattern(actor, game.loadouts);
+    if (pattern === "line") return !!attackLine(game.battle, actor, target, game.loadouts);
+    if (target.team === actor.team) return false;
+    return !!attackLine(game.battle, actor, target, game.loadouts);
+  }
+
   function makeUnit(id, team, x, y, data, extra = {}) {
     return {
       id, team, x, y, name: data.name, epithet: data.epithet, color: data.color,
@@ -317,6 +387,7 @@
       unit.move = data.move;
       unit.power = data.power;
       unit.range = data.range;
+      unit.weaponId = data.weaponId || "dagger";
       unit.armor = data.armor;
       unit.bossState = enemyId === "boss" ? "ready" : null;
       unit.warning = null;
@@ -530,14 +601,21 @@
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
     const target = unitById(battle, targetId);
-    if (!target || !target.alive || target.team === actor.team) return { ok: false, message: "请选择有效敌人。" };
+    if (!target || !target.alive) return { ok: false, message: "请选择有效目标。" };
     if (skillId) return { ok: false, message: "当前原型只支持普通攻击。" };
     const skill = skillId ? SKILLS[skillId] : null;
     if (skillId && !skillAllowed(game, actor, skillId)) return { ok: false, message: "此招式未装备或不适配当前兵器。" };
     if (skill && !["attack", "area"].includes(skill.type)) return { ok: false, message: "这不是攻击招式。" };
     if (actor.thrownWeapon && !skillId) return { ok: false, message: "兵器尚未拾回，无法普通攻击。" };
     const range = skill ? skillRangeFor(game, actor, skillId) : actor.range;
-    if (distance(actor, target) > range) return { ok: false, message: `目标超出距离（${range} 格）。` };
+    const attackPattern = weaponAttackPattern(actor, game.loadouts);
+    if (attackPattern === "line" || attackPattern === "adjacent") {
+      if (!attackLine(battle, actor, target, game.loadouts)) return { ok: false, message: "目标不在兵器可攻击的直线上，或射线被阻挡。" };
+      if (target.team === actor.team && attackPattern !== "line") return { ok: false, message: "请选择敌人。" };
+    } else {
+      if (target.team === actor.team) return { ok: false, message: "请选择敌人。" };
+      if (distance(actor, target) > range) return { ok: false, message: `目标超出距离（${range} 格）。` };
+    }
     if (skill && skill.type === "area") {
       const cost = skill.cost;
       if (actor.ap < cost || actor.qi < skill.qi) return { ok: false, message: "行动点或内力不足。" };
@@ -826,18 +904,21 @@
     while (actions > 0 && enemy.alive && !battle.result) {
       const targets = livingUnits(battle, "hero");
       if (!targets.length) { battle.result = "defeat"; break; }
-      const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
-      if (distance(enemy, target) <= enemy.range) {
-        applyDamage(battle, enemy, target, enemy.power);
+      const attackTarget = targets
+        .sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)
+        .find((hero) => !!attackLine(battle, enemy, hero, battle.gameLoadouts || {}));
+      if (attackTarget) {
+        applyDamage(battle, enemy, attackTarget, enemy.power);
         recordPresentation("attack");
         actions -= 1;
       } else {
+        const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
         const candidates = [];
         for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
           const path = findPath(battle, enemy, x, y, enemy.move);
           if (!path?.length) continue;
           const rangeDistance = distance({ x, y }, target);
-          const desiredDistance = enemy.kind === "ranged" ? Math.max(1, enemy.range - 1) : enemy.range;
+          const desiredDistance = enemy.weaponId === "crossbow" ? 3 : enemy.range;
           candidates.push({ x, y, path, score: Math.max(0, rangeDistance - desiredDistance) * 10 + path.length });
         }
         candidates.sort((a, b) => a.score - b.score || a.path.length - b.path.length);
@@ -965,7 +1046,7 @@
     createGame, startEncounter, sanitizeLoadout, heroData, speedForHero, actionPointsForSpeed,
     skillRangeFor,
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
-    canAct, performAttack, moveUnit, guard, protectAlly, endTurn, accuracyPreview, previewAttack,
+    canAct, performAttack, moveUnit, guard, protectAlly, endTurn, accuracyPreview, previewAttack, attackPreview, canAttackTarget,
     unitSummary, getUnit, positionKey, inBounds, compatibleSkills,
   };
 });

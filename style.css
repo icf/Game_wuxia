@@ -137,6 +137,7 @@ select {
 .tile.reachable { background: #849360 !important; box-shadow: inset 0 0 0 2px #c8d791; }
 .tile.attack-range { background: #735749 !important; box-shadow: inset 0 0 0 1px #bb8863; }
 .tile.attackable { background: #a75f48 !important; box-shadow: inset 0 0 0 2px #f0b275; }
+.tile.friendly-fire { background: #8e4765 !important; box-shadow: inset 0 0 0 2px #f19fc0; }
 .tile.warning { background: #ac5148 !important; box-shadow: inset 0 0 0 3px #edb466; animation: warn .75s steps(2,end) infinite; }
 @keyframes warn { 50% { filter: brightness(1.28); } }
 .unit {
