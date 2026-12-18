@@ -144,6 +144,9 @@ test("crossbow fires in a straight line from two cells and can hit an ally", () 
   battle.activeId = qin.id;
   battle.turnIndex = battle.order.indexOf(qin.id);
 
+  const preview = E.attackPreview(game, qin);
+  assert.equal(preview.lineCells.has(E.positionKey(3, 3)), false);
+  assert.equal(preview.lineCells.has(E.positionKey(4, 3)), true);
   assert.equal(E.canAttackTarget(game, qin, yue), true);
   assert.equal(E.performAttack(game, yue.id).ok, true);
   assert.equal(yue.hp, 1);

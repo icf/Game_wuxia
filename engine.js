@@ -335,7 +335,7 @@
             if (step >= 2 && occupant.alive) targetIds.add(occupant.id);
             break;
           }
-          lineCells.add(key);
+          if (step >= 2) lineCells.add(key);
         }
       });
     }
