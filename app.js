@@ -236,10 +236,14 @@
       ? weaponPreview.lineCells
       : (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
     const targetCells = new Set(boardModeTargets(battle, boardMode, actor));
-    const impactCells = new Set((weaponPreview?.affectedIds || [])
+    const impactCells = new Set([...(weaponPreview?.affectedIds || [])]
       .map((id) => E.unitById(battle, id))
       .filter(Boolean)
       .map((unit) => E.positionKey(unit.x, unit.y)));
+    if (boardMode?.kind === "attack") {
+      targetCells.forEach((key) => rangeCells.add(key));
+      impactCells.forEach((key) => rangeCells.add(key));
+    }
     let cells = "";
     for (let y = 0; y < E.ROWS; y += 1) {
       for (let x = 0; x < E.COLS; x += 1) {
@@ -250,7 +254,8 @@
         const isFriendlyFire = impactCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
         const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", impactCells.has(key) ? "attack-impact" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
-        cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
+        const cellHint = targetCells.has(key) ? "可攻击目标" : impactCells.has(key) ? "攻击会波及" : rangeCells.has(key) ? "攻击范围" : "";
+        cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}${cellHint ? `，${cellHint}` : ""}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
       }
     }
     return `<div class="battle-board" role="grid" aria-label="战斗棋盘">${cells}</div>`;
@@ -281,7 +286,7 @@
 
   function actionButton(id, icon, name, cost, mode, disabled = false, hint = "") {
     const selected = boardMode?.key === id;
-    return `<button class="action-button ${selected ? "selected" : ""}" data-action="${id}" ${disabled ? "disabled" : ""} title="${escapeHtml(hint || name)}">
+    return `<button type="button" class="action-button ${selected ? "selected" : ""}" data-action="${id}" aria-pressed="${selected}" ${disabled ? "disabled" : ""} title="${escapeHtml(hint || name)}">
       <span class="action-icon">${icon}</span><span class="action-copy"><b>${escapeHtml(name)}</b><small>${escapeHtml(cost)}</small></span></button>`;
   }
 
@@ -585,7 +590,6 @@
   }
 
   function bindBattleEvents() {
-    document.querySelectorAll("[data-action]").forEach((button) => button.addEventListener("click", () => { if (!enemyPresentationPlaying) chooseMode(button.dataset.action); }));
     document.querySelectorAll("[data-cell-x]").forEach((button) => button.addEventListener("click", () => { if (!enemyPresentationPlaying) handleCellClick(button); }));
     document.getElementById("cancel-mode")?.addEventListener("click", () => { if (!enemyPresentationPlaying) { boardMode = null; render(); } });
     document.getElementById("end-turn")?.addEventListener("click", () => { if (!enemyPresentationPlaying) { confirmEndTurn = true; render(); } });
@@ -627,6 +631,13 @@
     else if (["intermission", "complete", "defeat"].includes(game.phase)) bindResultEvents();
     else bindSetupEvents();
   }
+
+  app.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+    if (!button || enemyPresentationPlaying) return;
+    event.preventDefault();
+    chooseMode(button.dataset.action);
+  });
 
   render();
 })();

@@ -363,7 +363,7 @@
           const occupant = battle.units.find((unit) => unit.x === x && unit.y === y);
           if (occupant) {
             if (step >= 2 && occupant.alive) targetIds.add(occupant.id);
-            if (occupant.alive) affectedIds.add(occupant.id);
+            if (occupant.alive && (step >= 2 || pierces)) affectedIds.add(occupant.id);
             if (!pierces) break;
           }
           if (step >= 2 || pierces) lineCells.add(key);

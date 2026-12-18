@@ -143,7 +143,7 @@ select {
 .tile.terrain { background: #303b35; box-shadow: inset 0 0 0 3px #29332e; cursor: not-allowed; }
 .tile.terrain::after { content: ""; width: 56%; height: 56%; border: 2px solid #56645a; background: #3e4a41; box-shadow: 3px 3px #252e29; }
 .tile.reachable { background: #849360 !important; box-shadow: inset 0 0 0 2px #c8d791; }
-.tile.attack-range { background: #735749 !important; box-shadow: inset 0 0 0 1px #bb8863; }
+.tile.attack-range { background: #895443 !important; box-shadow: inset 0 0 0 2px #e9ae78, inset 0 0 0 5px #684039; }
 .tile.attack-impact { background: #936746 !important; box-shadow: inset 0 0 0 2px #f2d08a; }
 .tile.attackable { background: #a75f48 !important; box-shadow: inset 0 0 0 2px #f0b275; }
 .tile.friendly-fire { background: #8e4765 !important; box-shadow: inset 0 0 0 2px #f19fc0; }
