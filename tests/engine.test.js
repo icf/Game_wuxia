@@ -178,6 +178,42 @@ test("crossbow shots stop at the first unit and terrain", () => {
   assert.equal(E.canAttackTarget(game, qin, first), false);
 });
 
+test("ranged weapon previews include legal range cells and valid targets", () => {
+  const game = setup();
+  game.loadouts.qin.weapon = "darts";
+  const battle = E.startEncounter(game);
+  const qin = E.unitById(battle, "qin");
+  const target = E.unitById(battle, "bruiser-0");
+  qin.x = 1; qin.y = 2;
+  target.x = 4; target.y = 2;
+
+  const preview = E.attackPreview(game, qin);
+  assert.ok(preview.lineCells.has(E.positionKey(2, 2)));
+  assert.ok(preview.lineCells.has(E.positionKey(4, 2)));
+  assert.ok(preview.targetIds.has(target.id));
+});
+
+test("all combat talents preserve their weapon attack previews", () => {
+  for (const [heroId, talent, weapon, targetId, actorPosition, targetPosition] of [
+    ["qin", "melee_guard", "dagger", "bruiser-0", [3, 2], [4, 2]],
+    ["qin", "melee_burst", "dagger", "bruiser-0", [3, 2], [4, 2]],
+    ["yue", "ranged_root", "crossbow", "archer-1", [2, 2], [2, 5]],
+    ["yue", "ranged_pierce", "crossbow", "archer-1", [2, 2], [2, 5]],
+  ]) {
+    const game = setup();
+    E.sanitizeLoadout(game, heroId, { combatTalent: talent });
+    game.loadouts[heroId].weapon = weapon;
+    const battle = E.startEncounter(game);
+    const actor = E.unitById(battle, heroId);
+    const target = E.unitById(battle, targetId);
+    actor.x = actorPosition[0]; actor.y = actorPosition[1];
+    target.x = targetPosition[0]; target.y = targetPosition[1];
+    const preview = E.attackPreview(game, actor);
+    assert.ok(preview.lineCells.size > 0, `${talent} should display attack range`);
+    assert.ok(preview.targetIds.has(target.id), `${talent} should display its valid target`);
+  }
+});
+
 test("loadout accepts only one level-one combat talent", () => {
   const game = E.createGame();
   E.sanitizeLoadout(game, "qin", { combatTalent: "melee_guard" });
@@ -352,6 +388,22 @@ test("ranged pierce damages every person through terrain on its line", () => {
   assert.equal(battle.activeId, qin.id);
   assert.equal(E.moveUnit(game, 1, 2).ok, true);
   assert.equal(qin.ap, 0);
+});
+
+test("piercing preview marks adjacent friendly fire and excludes it as a selected target", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "ranged_pierce" });
+  game.loadouts.qin.weapon = "crossbow";
+  const battle = E.startEncounter(game);
+  const qin = E.unitById(battle, "qin");
+  const ally = E.unitById(battle, "yue");
+  qin.x = 1; qin.y = 3;
+  ally.x = 2; ally.y = 3;
+
+  const preview = E.attackPreview(game, qin);
+  assert.ok(preview.affectedIds.has(ally.id));
+  assert.ok(!preview.targetIds.has(ally.id));
+  assert.ok(preview.lineCells.has(E.positionKey(2, 3)));
 });
 
 test("the boss also has two health and attacks through its warning area", () => {

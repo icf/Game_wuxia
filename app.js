@@ -177,12 +177,16 @@
     const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
-    const effectLabel = unit.rooted ? " · 缠绕（本回合无法移动）" : unit.blockNextPhysical ? " · 卸力（格挡下一次物理攻击）" : "";
+    const effects = [
+      unit.blockNextPhysical ? { icon: "盾", name: "卸力：格挡下一次物理攻击", kind: "guard" } : null,
+      unit.rooted ? { icon: "缠", name: "缠绕：本回合无法移动", kind: "root" } : null,
+    ].filter(Boolean);
+    const effectLabel = effects.length ? ` · ${effects.map((effect) => effect.name).join(" · ")}` : "";
     return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}${unit.rooted ? " rooted-unit" : ""}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血${effectLabel}">
       <canvas class="sprite" width="64" height="64" data-unit="${unit.id}" aria-hidden="true"></canvas>
       <span class="hp-mini"><i style="width:${Math.max(0, (unit.hp / unit.maxHp) * 100)}%"></i></span>
       <span class="unit-name">${escapeHtml(unit.name)}</span>
-      ${unit.rooted ? '<span class="unit-effect" aria-label="缠绕">缠</span>' : ""}
+      ${effects.length ? `<span class="unit-effects">${effects.map((effect) => `<span class="unit-effect ${effect.kind}" role="img" aria-label="${effect.name}" title="${effect.name}">${effect.icon}</span>`).join("")}</span>` : ""}
     </div>`;
   }
 
@@ -228,7 +232,9 @@
     const attackRange = boardMode?.kind === "attack" && boardMode.skillId
       ? (skill ? E.skillRangeFor(game, actor, boardMode.skillId) : actor.range)
       : 0;
-    const rangeCells = weaponPreview?.lineCells || (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
+    const rangeCells = weaponPreview
+      ? weaponPreview.lineCells
+      : (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
     const targetCells = new Set(boardModeTargets(battle, boardMode, actor));
     const impactCells = new Set((weaponPreview?.affectedIds || [])
       .map((id) => E.unitById(battle, id))
@@ -241,7 +247,7 @@
         const terrain = battle.terrain.includes(key);
         const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
-        const isFriendlyFire = targetCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
+        const isFriendlyFire = impactCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
         const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", impactCells.has(key) ? "attack-impact" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
         cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
@@ -264,8 +270,11 @@
     const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
     const hpPercent = Math.max(0, actor.hp / actor.maxHp * 100);
     const apTotal = E.actionPointsForSpeed(actor.speed);
-    const effect = actor.rooted ? "缠绕中 · 本回合无法移动" : actor.blockNextPhysical ? "卸力 · 可格挡下一次物理攻击" : "";
-    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small>${effect ? `<small class="combat-effect">${effect}</small>` : ""}</div></div>
+    const effects = [
+      actor.blockNextPhysical ? "卸力 · 可格挡下一次物理攻击" : "",
+      actor.rooted ? "缠绕中 · 本回合无法移动" : "",
+    ].filter(Boolean);
+    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small>${effects.map((effect) => `<small class="combat-effect">${effect}</small>`).join("")}</div></div>
       <div class="meter-label"><span>气血</span><span>${actor.hp} / ${actor.maxHp}</span></div><div class="meter"><i style="width:${hpPercent}%"></i></div>
       <div class="ap-row">${Array.from({ length: apTotal }, (_, index) => `<i class="ap-pip ${index >= actor.ap ? "spent" : ""}"></i>`).join("")}<span class="ap-label">行动 ${actor.ap} / ${apTotal}</span></div>`;
   }

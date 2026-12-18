@@ -369,6 +369,18 @@
           if (step >= 2 || pierces) lineCells.add(key);
         }
       });
+    } else {
+      for (let y = 0; y < ROWS; y += 1) {
+        for (let x = 0; x < COLS; x += 1) {
+          if (distance(actor, { x, y }) > actor.range) continue;
+          const key = positionKey(x, y);
+          lineCells.add(key);
+          const occupant = battle.units.find((unit) => unit.x === x && unit.y === y && unit.alive);
+          if (!occupant || occupant.id === actor.id) continue;
+          affectedIds.add(occupant.id);
+          if (occupant.team !== actor.team) targetIds.add(occupant.id);
+        }
+      }
     }
     return { lineCells, targetIds, affectedIds };
   }

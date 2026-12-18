@@ -180,7 +180,9 @@ select {
 .hp-mini i { display: block; height: 100%; background: #83c58d; }
 .unit.enemy .hp-mini i { background: #e67d61; }
 .unit-name { position: absolute; bottom: -17px; z-index: 2; white-space: nowrap; color: #fff4dc; font: 9px/1 "Microsoft YaHei",sans-serif; text-shadow: 1px 1px #17201a,-1px -1px #17201a; }
-.unit-effect { position: absolute; top: -5px; right: -5px; z-index: 3; width: 16px; height: 16px; display: grid; place-items: center; border: 1px solid #b7d8a0; background: #314c39; color: #e5f2c8; font: 9px/1 "Microsoft YaHei",sans-serif; }
+.unit-effects { position: absolute; top: -7px; right: -7px; z-index: 4; display: flex; gap: 2px; }
+.unit-effect { width: 19px; height: 19px; display: grid; place-items: center; border: 1px solid #d8c27e; background: #54482b; color: #fff0b4; box-shadow: 1px 2px #17201a; font: 10px/1 "Microsoft YaHei",sans-serif; }
+.unit-effect.root { border-color: #a9ce95; background: #314c39; color: #e5f2c8; }
 .weapons-on-ground { position: absolute; z-index: 2; color: #f4d478; font-size: 17px; text-shadow: 1px 2px #222; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: #1119; }
 .confirm-dialog { width: min(360px, 100%); padding: 20px; border: 2px solid var(--gold); background: #202721; box-shadow: 4px 5px #101510; color: #f3ead5; }
