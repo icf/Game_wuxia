@@ -84,8 +84,12 @@ select {
   border-radius: 0; background: #171d1a; color: var(--text); font-size: 11px;
 }
 .skills-row { display: flex; gap: 5px; flex-wrap: wrap; margin: 5px 0 9px; }
-.skill-chip { position: relative; display: inline-flex; gap: 5px; align-items: center; padding: 3px 7px; border: 1px solid #6d795e; background: #333b2d; color: #e7d7a9; font-size: 10px; }
+.skill-chip { position: relative; display: inline-flex; gap: 5px; align-items: center; padding: 3px 7px; border: 1px solid #6d795e; background: #333b2d; color: #e7d7a9; font-size: 10px; cursor: pointer; }
+.skill-chip input { accent-color: var(--gold); margin: 0; }
 .skill-chip i { color: var(--gold); font-style: normal; }
+.skill-chip span { color: var(--muted); }
+.skill-chip.on { border-color: var(--gold); background: #3a3524; }
+.skill-chip:has(input:disabled) { opacity: .4; cursor: not-allowed; }
 .talent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .talent-option {
   min-height: 38px; display: flex; gap: 6px; align-items: flex-start; padding: 5px 6px;
@@ -93,9 +97,12 @@ select {
 }
 .talent-option:has(input:checked) { border-color: #887443; background: #29281f; }
 .talent-option input { accent-color: var(--gold); margin: 2px 0 0; }
+.talent-option:has(input:disabled) { opacity: .4; cursor: not-allowed; }
 .talent-copy { min-width: 0; }
 .talent-copy b { display: block; color: #e6ddbF; font-size: 10px; font-weight: 600; }
 .talent-copy small { display: block; color: var(--muted); font-size: 9px; line-height: 1.35; }
+.hero-card .talent-title { margin-top: 9px; }
+.action-list.skill-list .action-button { grid-template-columns: 22px 1fr; }
 .side-panel { padding: 14px; }
 .side-panel h2 { margin-bottom: 11px; }
 .side-panel p { color: var(--muted); font-size: 11px; }
