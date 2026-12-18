@@ -211,6 +211,26 @@ test("melee guard blocks the next physical hit", () => {
   assert.ok(battle.log.some((entry) => entry.includes("格挡了")));
 });
 
+test("melee guard talent keeps the remaining action point available", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "melee_guard" });
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const target = E.unitById(battle, "bruiser-0");
+  qin.x = 3; qin.y = 2; qin.ap = 2;
+  target.x = 4; target.y = 2;
+  battle.order = [qin.id, "yue", target.id, "archer-1"];
+  battle.activeId = qin.id;
+  battle.turnIndex = 0;
+
+  assert.equal(E.performAttack(game, target.id).ok, true);
+  assert.equal(qin.ap, 1);
+  assert.equal(qin.blockNextPhysical, true);
+  assert.equal(E.moveUnit(game, 3, 3).ok, true);
+  assert.equal(qin.ap, 0);
+  assert.equal(battle.activeId, "yue");
+});
+
 test("melee burst talent can deal two damage", () => {
   const game = setup();
   E.sanitizeLoadout(game, "qin", { combatTalent: "melee_burst" });
@@ -231,6 +251,27 @@ test("melee burst talent can deal two damage", () => {
   assert.equal(battle.stats.damage, 2);
 });
 
+test("melee burst can fail without changing normal damage or action cost", () => {
+  const game = setup();
+  E.sanitizeLoadout(game, "qin", { combatTalent: "melee_burst" });
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const target = E.unitById(battle, "bruiser-0");
+  qin.x = 3; qin.y = 2; qin.ap = 2;
+  target.x = 4; target.y = 2;
+  battle.order = [qin.id, "yue", target.id, "archer-1"];
+  battle.activeId = qin.id;
+  battle.turnIndex = 0;
+  battle.randomSeed = 2147483646;
+
+  assert.equal(E.performAttack(game, target.id).ok, true);
+  assert.equal(target.hp, 1);
+  assert.equal(qin.ap, 1);
+  assert.equal(battle.activeId, qin.id);
+  assert.equal(E.moveUnit(game, 3, 3).ok, true);
+  assert.equal(qin.ap, 0);
+});
+
 test("ranged root prevents enemy movement for its next turn", () => {
   const game = setup();
   E.sanitizeLoadout(game, "yue", { combatTalent: "ranged_root" });
@@ -249,11 +290,33 @@ test("ranged root prevents enemy movement for its next turn", () => {
 
   assert.equal(E.performAttack(game, archer.id).ok, true);
   assert.equal(archer.rooted, true);
+  assert.equal(yue.ap, 2);
+  assert.deepEqual(E.getReachableCells(battle, archer, archer.move), []);
   assert.equal(E.moveUnit(game, 3, 2).ok, true);
   E.endTurn(game);
   assert.deepEqual([archer.x, archer.y], [2, 4]);
   assert.equal(archer.rooted, false);
   assert.ok(battle.log.some((entry) => entry.includes("缠绕，无法移动")));
+});
+
+test("rooted enemies can attack and still lose the root after their turn", () => {
+  const game = setup();
+  const battle = game.battle;
+  const hero = E.unitById(battle, "qin");
+  const enemy = E.unitById(battle, "bruiser-0");
+  E.unitById(battle, "archer-1").alive = false;
+  hero.x = 4; hero.y = 3; hero.hp = hero.maxHp;
+  enemy.x = 5; enemy.y = 3; enemy.rooted = true; enemy.ap = 1;
+  battle.order = [hero.id, enemy.id, "yue"];
+  battle.turnIndex = 0;
+  battle.activeId = hero.id;
+
+  const initialHp = hero.hp;
+  E.endTurn(game);
+  assert.ok(hero.hp < initialHp);
+  assert.ok(hero.hp > 0);
+  assert.equal(enemy.rooted, false);
+  assert.ok(battle.log.some((entry) => entry.includes("攻击秦砚")));
 });
 
 test("ranged pierce damages every person through terrain on its line", () => {
@@ -275,8 +338,9 @@ test("ranged pierce damages every person through terrain on its line", () => {
   archer.x = 7;
   archer.y = 3;
   battle.terrain.push(E.positionKey(4, 3));
+  battle.order = [qin.id, "yue", bruiser.id, archer.id];
   battle.activeId = qin.id;
-  battle.turnIndex = battle.order.indexOf(qin.id);
+  battle.turnIndex = 0;
 
   assert.equal(E.canAttackTarget(game, qin, bruiser), true);
   const preview = E.attackPreview(game, qin);
@@ -284,6 +348,10 @@ test("ranged pierce damages every person through terrain on its line", () => {
   assert.ok(preview.affectedIds.has(archer.id));
   assert.equal(E.performAttack(game, bruiser.id).ok, true);
   assert.deepEqual([yue.hp, bruiser.hp, archer.hp], [1, 1, 1]);
+  assert.equal(qin.ap, 1);
+  assert.equal(battle.activeId, qin.id);
+  assert.equal(E.moveUnit(game, 1, 2).ok, true);
+  assert.equal(qin.ap, 0);
 });
 
 test("the boss also has two health and attacks through its warning area", () => {
