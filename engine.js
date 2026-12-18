@@ -802,12 +802,20 @@
 
   function runEnemyTurn(gameOrBattle, enemy) {
     const battle = gameOrBattle.battle || gameOrBattle;
+    const recordPresentation = (type) => {
+      if (gameOrBattle.battle) {
+        gameOrBattle.presentationEvents ||= [];
+        gameOrBattle.presentationEvents.push({ type, unitId: enemy.id, state: JSON.parse(JSON.stringify(battle)) });
+      }
+    };
     if (!enemy.alive) return;
+    recordPresentation("begin");
     if (enemy.staggered) {
       enemy.staggered = false;
       enemy.warning = null;
       enemy.recovery = Math.max(enemy.recovery, 1);
       pushLog(battle, `${enemy.name}被迟滞，行动中断。`);
+      recordPresentation("wait");
       return;
     }
     if (enemy.kind === "boss") {
@@ -821,6 +829,7 @@
       const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
       if (distance(enemy, target) <= enemy.range) {
         applyDamage(battle, enemy, target, enemy.power);
+        recordPresentation("attack");
         actions -= 1;
       } else {
         const candidates = [];
@@ -838,6 +847,7 @@
           enemy.x = step.x;
           enemy.y = step.y;
           pushLog(battle, `${enemy.name}逼近${target.name}。`);
+          recordPresentation("move");
           actions -= 1;
         } else break;
       }
@@ -857,11 +867,19 @@
       else pushLog(battle, `${boss.name}震击预警区域。`);
       boss.warning = null;
       boss.recovery = 1;
+      if (gameOrBattle.battle) {
+        gameOrBattle.presentationEvents ||= [];
+        gameOrBattle.presentationEvents.push({ type: "attack", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
+      }
       return;
     }
     if (boss.recovery > 0) {
       boss.recovery -= 1;
       pushLog(battle, `${boss.name}正在收势，露出破绽。`);
+      if (gameOrBattle.battle) {
+        gameOrBattle.presentationEvents ||= [];
+        gameOrBattle.presentationEvents.push({ type: "wait", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
+      }
       return;
     }
     const target = nearestHero(battle, boss);
@@ -872,6 +890,10 @@
     ].filter(([x, y]) => inBounds(x, y) && !battle.terrain.includes(positionKey(x, y)));
     boss.warning = { cells: cells.map(([x, y]) => positionKey(x, y)), target: target.id, round: battle.round };
     pushLog(battle, `${boss.name}蓄力重震！红色预警格将在其下次行动时受击。`);
+    if (gameOrBattle.battle) {
+      gameOrBattle.presentationEvents ||= [];
+      gameOrBattle.presentationEvents.push({ type: "warning", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
+    }
   }
 
   function getReachableCells(battle, unit, maxMove) {

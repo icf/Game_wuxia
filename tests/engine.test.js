@@ -58,6 +58,7 @@ test("enemy takes its turn and attacks a nearby hero", () => {
   assert.equal(E.endTurn(game).ok, true);
   assert.equal(qin.hp, 1);
   assert.equal(battle.activeId, "yue");
+  assert.deepEqual(game.presentationEvents.map((event) => event.type), ["begin", "attack"]);
 });
 
 test("enemy moves toward a hero when outside attack range", () => {
@@ -76,6 +77,7 @@ test("enemy moves toward a hero when outside attack range", () => {
   assert.equal(E.endTurn(game).ok, true);
   assert.ok(E.distance(archer, qin) < startDistance);
   assert.ok(battle.log.some((entry) => entry.includes("逼近")));
+  assert.deepEqual(game.presentationEvents.map((event) => event.type), ["begin", "move"]);
 });
 
 test("every attack always removes exactly one health", () => {

@@ -7,6 +7,7 @@
   let toastTimer = null;
   let undoStack = [];
   let confirmEndTurn = false;
+  let enemyPresentationPlaying = false;
 
   const GLYPHS = { qin: "秦", yue: "岳", lan: "兰", fei: "费" };
 
@@ -333,7 +334,6 @@
     if (game.phase === "combat") app.innerHTML = battleScreen();
     else if (["intermission", "complete", "defeat"].includes(game.phase)) app.innerHTML = resultScreen();
     else app.innerHTML = setupScreen();
-    if (game.battle) game.battle.deathEvents = [];
     bindEvents();
     document.querySelectorAll(".sprite").forEach((canvas) => {
       const unit = E.unitById(game.battle, canvas.dataset.unit);
@@ -422,8 +422,46 @@
     } else if (game.battle.activeId !== actorId || game.phase !== "combat") {
       undoStack = [];
     }
+    const events = game.presentationEvents?.splice(0) || [];
+    if (events.length) {
+      playEnemyPresentation(events, animation);
+      return;
+    }
     render();
     playActionAnimation(animation);
+  }
+
+  function wait(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  async function playEnemyPresentation(events, playerAnimation) {
+    enemyPresentationPlaying = true;
+    const finalBattle = game.battle;
+    const finalPhase = game.phase;
+    const finalOutcome = game.outcome;
+    const finalStats = game.lastStats;
+    for (const event of events) {
+      game.battle = event.state;
+      game.phase = "combat";
+      game.outcome = null;
+      render();
+      document.querySelector(`.unit [data-unit="${event.unitId}"]`)?.closest(".unit")?.classList.add("enemy-thinking");
+      if (event.type === "attack") {
+        const latest = event.state.log[0];
+        const targetMatch = latest?.match(/攻击(.+?)，造成/);
+        const target = event.state.units.find((unit) => unit.name === targetMatch?.[1]);
+        if (target) playActionAnimation({ type: "attack", attackerId: event.unitId, targetId: target.id });
+      }
+      await wait(event.type === "begin" ? 600 : event.type === "move" ? 420 : 700);
+    }
+    game.battle = finalBattle;
+    game.phase = finalPhase;
+    game.outcome = finalOutcome;
+    game.lastStats = finalStats;
+    enemyPresentationPlaying = false;
+    render();
+    playActionAnimation(playerAnimation);
   }
 
   function handleCellClick(button) {
@@ -469,18 +507,20 @@
   }
 
   function bindBattleEvents() {
-    document.querySelectorAll("[data-action]").forEach((button) => button.addEventListener("click", () => chooseMode(button.dataset.action)));
-    document.querySelectorAll("[data-cell-x]").forEach((button) => button.addEventListener("click", () => handleCellClick(button)));
-    document.getElementById("cancel-mode")?.addEventListener("click", () => { boardMode = null; render(); });
-    document.getElementById("end-turn")?.addEventListener("click", () => { confirmEndTurn = true; render(); });
-    document.getElementById("cancel-end-turn")?.addEventListener("click", () => { confirmEndTurn = false; render(); });
+    document.querySelectorAll("[data-action]").forEach((button) => button.addEventListener("click", () => { if (!enemyPresentationPlaying) chooseMode(button.dataset.action); }));
+    document.querySelectorAll("[data-cell-x]").forEach((button) => button.addEventListener("click", () => { if (!enemyPresentationPlaying) handleCellClick(button); }));
+    document.getElementById("cancel-mode")?.addEventListener("click", () => { if (!enemyPresentationPlaying) { boardMode = null; render(); } });
+    document.getElementById("end-turn")?.addEventListener("click", () => { if (!enemyPresentationPlaying) { confirmEndTurn = true; render(); } });
+    document.getElementById("cancel-end-turn")?.addEventListener("click", () => { if (!enemyPresentationPlaying) { confirmEndTurn = false; render(); } });
     document.getElementById("confirm-end-turn")?.addEventListener("click", () => {
+      if (enemyPresentationPlaying) return;
       confirmEndTurn = false;
       undoStack = [];
       report(E.endTurn(game));
     });
     document.querySelector(".battle-wrap")?.addEventListener("contextmenu", (event) => {
       event.preventDefault();
+      if (enemyPresentationPlaying) return;
       if (!undoStack.length || undoStack.at(-1).actorId !== game.battle.activeId) {
         toast("当前回合没有可撤销的行动。");
         return;
