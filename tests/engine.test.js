@@ -41,6 +41,43 @@ test("movement spends one action and obeys blockers and distance", () => {
   assert.equal(E.moveUnit(game, 4, 5).ok, false);
 });
 
+test("enemy takes its turn and attacks a nearby hero", () => {
+  const game = setup();
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const bruiser = E.unitById(battle, "bruiser-0");
+  const archer = E.unitById(battle, "archer-1");
+  archer.alive = false;
+  bruiser.x = qin.x + 1;
+  bruiser.y = qin.y;
+  bruiser.ap = 1;
+  battle.order = [qin.id, bruiser.id, "yue"];
+  battle.turnIndex = 0;
+  battle.activeId = qin.id;
+
+  assert.equal(E.endTurn(game).ok, true);
+  assert.equal(qin.hp, 1);
+  assert.equal(battle.activeId, "yue");
+});
+
+test("enemy moves toward a hero when outside attack range", () => {
+  const game = setup();
+  const battle = game.battle;
+  const qin = E.unitById(battle, "qin");
+  const bruiser = E.unitById(battle, "bruiser-0");
+  const archer = E.unitById(battle, "archer-1");
+  bruiser.alive = false;
+  archer.ap = 1;
+  const startDistance = E.distance(archer, qin);
+  battle.order = [qin.id, archer.id, "yue"];
+  battle.turnIndex = 0;
+  battle.activeId = qin.id;
+
+  assert.equal(E.endTurn(game).ok, true);
+  assert.ok(E.distance(archer, qin) < startDistance);
+  assert.ok(battle.log.some((entry) => entry.includes("逼近")));
+});
+
 test("every attack always removes exactly one health", () => {
   const game = setup();
   const battle = game.battle;
@@ -59,6 +96,7 @@ test("every attack always removes exactly one health", () => {
   assert.equal(battle.stats.misses, 0);
   assert.equal(E.performAttack(game, target.id).ok, true);
   assert.equal(target.alive, false);
+  assert.ok(battle.deathEvents.some((event) => event.unitId === target.id));
   assert.equal(battle.stats.hits, 2);
   assert.equal(battle.stats.damage, 2);
 });

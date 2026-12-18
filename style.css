@@ -160,11 +160,21 @@ select {
 .unit.boss { width: 88%; height: 88%; border-width: 3px; font-size: clamp(18px,3vw,33px); box-shadow: 3px 4px #202721,0 0 0 3px #732f2b; }
 .unit.active-unit { outline: 3px solid var(--gold); outline-offset: 2px; }
 .unit.dead { opacity: .35; filter: grayscale(1); }
+.unit.death-fall { transform-origin: center bottom; animation: death-fall 420ms steps(5,end) forwards; }
+@keyframes death-fall {
+  35% { transform: translateY(-5px); filter: brightness(1.7); }
+  100% { transform: translateY(7px) rotate(90deg); opacity: .18; filter: grayscale(1); }
+}
 .hp-mini { position: absolute; bottom: -5px; left: -2px; width: calc(100% + 4px); height: 4px; background: #432c29; }
 .hp-mini i { display: block; height: 100%; background: #83c58d; }
 .unit.enemy .hp-mini i { background: #e67d61; }
 .unit-name { position: absolute; bottom: -17px; z-index: 2; white-space: nowrap; color: #fff4dc; font: 9px/1 "Microsoft YaHei",sans-serif; text-shadow: 1px 1px #17201a,-1px -1px #17201a; }
 .weapons-on-ground { position: absolute; z-index: 2; color: #f4d478; font-size: 17px; text-shadow: 1px 2px #222; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: #1119; }
+.confirm-dialog { width: min(360px, 100%); padding: 20px; border: 2px solid var(--gold); background: #202721; box-shadow: 4px 5px #101510; color: #f3ead5; }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.confirm-dialog p { margin: 0 0 18px; color: var(--muted); }
+.confirm-dialog div { display: flex; justify-content: flex-end; gap: 8px; }
 .battle-sidebar { display: grid; gap: 10px; }
 .combat-panel { padding: 11px; }
 .combat-panel h3 { margin-bottom: 8px; font-size: 12px; }

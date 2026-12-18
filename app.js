@@ -5,6 +5,8 @@
   const game = E.createGame();
   let boardMode = null;
   let toastTimer = null;
+  let undoStack = [];
+  let confirmEndTurn = false;
 
   const GLYPHS = { qin: "秦", yue: "岳", lan: "兰", fei: "费" };
 
@@ -154,7 +156,8 @@
   }
 
   function renderUnit(unit, activeId) {
-    const deadClass = unit.alive ? "" : " dead";
+    const deathClass = !unit.alive && game.battle.deathEvents.some((event) => event.unitId === unit.id) ? " death-fall" : "";
+    const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
     return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血">
@@ -207,7 +210,9 @@
         const key = E.positionKey(x, y);
         const terrain = battle.terrain.includes(key);
         const cover = battle.cover.includes(key);
-        const unit = battle.units.find((candidate) => candidate.alive && candidate.x === x && candidate.y === y);
+        const unit = battle.units.find((candidate) => candidate.alive && candidate.x === x && candidate.y === y)
+          || battle.units.find((candidate) => !candidate.alive && candidate.x === x && candidate.y === y
+            && battle.deathEvents.some((event) => event.unitId === candidate.id));
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
         const classes = ["tile", terrain ? "terrain" : "", cover ? "cover" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", targetCells.has(key) ? "attackable" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
@@ -289,7 +294,7 @@
         <section class="battle-column">
           <div class="battle-header"><div class="battle-title"><strong>${boss ? "寨中校场" : "山道"} · 战场</strong><span>10 × 8 格</span></div><div class="turn-order"><span class="turn-order-label">行动序列</span>${nextOrderMarkup(battle)}</div></div>
           <div class="battle-wrap">${boardMarkup()}</div>
-          <div class="toolbar"><span class="toolbar-hint">操作：${modeLabel} · ${modeHint(actor)}</span><div><button id="cancel-mode" class="secondary" ${boardMode ? "" : "disabled"}>取消</button></div></div>
+          <div class="toolbar"><span class="toolbar-hint">操作：${modeLabel} · ${modeHint(actor)}</span><div><button id="cancel-mode" class="secondary" ${boardMode ? "" : "disabled"}>取消</button> <button id="end-turn" class="secondary">结束回合</button></div></div>
         </section>
         <aside class="battle-sidebar">
           <section class="combat-panel"><h3>当前行动 · ${escapeHtml(actor.name)}</h3>${actionPanel(actor)}</section>
@@ -298,7 +303,7 @@
           <section class="combat-panel"><h3>战斗记录</h3><ul class="log-list">${logPanel(battle)}</ul></section>
         </aside>
       </div>
-    </main>`;
+    </main>${confirmEndTurn ? `<div class="modal-backdrop"><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="end-turn-title"><h2 id="end-turn-title">结束 ${escapeHtml(actor.name)} 的回合？</h2><p>确认后，敌人将依次行动。</p><div><button id="cancel-end-turn" class="secondary">继续行动</button> <button id="confirm-end-turn" class="primary">确认结束</button></div></section></div>` : ""}`;
   }
 
   function resultScreen() {
@@ -328,6 +333,7 @@
     if (game.phase === "combat") app.innerHTML = battleScreen();
     else if (["intermission", "complete", "defeat"].includes(game.phase)) app.innerHTML = resultScreen();
     else app.innerHTML = setupScreen();
+    if (game.battle) game.battle.deathEvents = [];
     bindEvents();
     document.querySelectorAll(".sprite").forEach((canvas) => {
       const unit = E.unitById(game.battle, canvas.dataset.unit);
@@ -405,12 +411,17 @@
     }
   }
 
-  function report(result, animation = null) {
+  function report(result, animation = null, undoSnapshot = null, actorId = null) {
     if (!result?.ok) {
       toast(result?.message || "无法执行该动作。");
       return;
     }
     boardMode = null;
+    if (undoSnapshot && game.phase === "combat" && game.battle.activeId === actorId) {
+      undoStack.push({ snapshot: undoSnapshot, actorId });
+    } else if (game.battle.activeId !== actorId || game.phase !== "combat") {
+      undoStack = [];
+    }
     render();
     playActionAnimation(animation);
   }
@@ -425,9 +436,10 @@
       const canMoveHere = actor?.team === "hero" && actor.ap > 0
         && E.getReachableCells(battle, actor, actor.move).some((cell) => cell.x === x && cell.y === y);
       if (canMoveHere) {
+        const snapshot = JSON.stringify(battle);
         const unit = document.querySelector(`.sprite[data-unit="${actor.id}"]`)?.closest(".unit");
         const from = unit?.getBoundingClientRect();
-        report(E.moveUnit(game, x, y), from ? { type: "move", unitId: actor.id, from } : null);
+        report(E.moveUnit(game, x, y), from ? { type: "move", unitId: actor.id, from } : null, snapshot, actor.id);
         return;
       }
       if (target) toast(`${target.name} · ${target.hp}/${target.maxHp} 气血${target.armor ? ` · 护甲 ${target.armor}` : ""}`);
@@ -435,9 +447,10 @@
       return;
     }
     if (boardMode.kind === "move") {
+      const snapshot = JSON.stringify(battle);
       const unit = document.querySelector(`.sprite[data-unit="${actor.id}"]`)?.closest(".unit");
       const from = unit?.getBoundingClientRect();
-      report(E.moveUnit(game, x, y, boardMode.skillId || null), from ? { type: "move", unitId: actor.id, from } : null);
+      report(E.moveUnit(game, x, y, boardMode.skillId || null), from ? { type: "move", unitId: actor.id, from } : null, snapshot, actor.id);
       return;
     }
     if (!target) {
@@ -449,7 +462,8 @@
       return;
     }
     if (target.team === "enemy") {
-      report(E.performAttack(game, target.id), { type: "attack", attackerId: actor.id, targetId: target.id });
+      const snapshot = JSON.stringify(battle);
+      report(E.performAttack(game, target.id), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
     }
     else toast("请选择敌人。");
   }
@@ -458,6 +472,24 @@
     document.querySelectorAll("[data-action]").forEach((button) => button.addEventListener("click", () => chooseMode(button.dataset.action)));
     document.querySelectorAll("[data-cell-x]").forEach((button) => button.addEventListener("click", () => handleCellClick(button)));
     document.getElementById("cancel-mode")?.addEventListener("click", () => { boardMode = null; render(); });
+    document.getElementById("end-turn")?.addEventListener("click", () => { confirmEndTurn = true; render(); });
+    document.getElementById("cancel-end-turn")?.addEventListener("click", () => { confirmEndTurn = false; render(); });
+    document.getElementById("confirm-end-turn")?.addEventListener("click", () => {
+      confirmEndTurn = false;
+      undoStack = [];
+      report(E.endTurn(game));
+    });
+    document.querySelector(".battle-wrap")?.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      if (!undoStack.length || undoStack.at(-1).actorId !== game.battle.activeId) {
+        toast("当前回合没有可撤销的行动。");
+        return;
+      }
+      game.battle = JSON.parse(undoStack.pop().snapshot);
+      boardMode = null;
+      confirmEndTurn = false;
+      render();
+    });
   }
 
   function bindResultEvents() {

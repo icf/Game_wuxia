@@ -328,6 +328,7 @@
       title: map.title, encounter, round: 1, units, terrain: map.terrain.map(([x, y]) => positionKey(x, y)),
       cover: map.cover.map(([x, y]) => positionKey(x, y)), order: [], turnIndex: 0, activeId: null,
       log: [], result: null, randomSeed: encounter === "boss" ? 127863 : 719311,
+      deathEvents: [],
       stats: { actions: 0, hits: 0, misses: 0, damage: 0, skills: {} },
       firstAttackByHero: {},
     };
@@ -495,6 +496,7 @@
     unit.hp = 0;
     unit.alive = false;
     unit.ap = 0;
+    battle.deathEvents.push({ unitId: unit.id, x: unit.x, y: unit.y });
     pushLog(battle, `${unit.name}倒下了。`);
     if (unit.team === "enemy" && !livingUnits(battle, "enemy").length) {
       battle.result = "victory";
@@ -812,24 +814,27 @@
       runBossTurn(gameOrBattle, enemy);
       return;
     }
-    const targets = livingUnits(battle, "hero");
-    if (!targets.length) { battle.result = "defeat"; return; }
-    const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
     let actions = enemy.ap;
-    while (actions > 0 && enemy.alive && target.alive && !battle.result) {
+    while (actions > 0 && enemy.alive && !battle.result) {
+      const targets = livingUnits(battle, "hero");
+      if (!targets.length) { battle.result = "defeat"; break; }
+      const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
       if (distance(enemy, target) <= enemy.range) {
         applyDamage(battle, enemy, target, enemy.power);
         actions -= 1;
-        if (enemy.kind === "ranged") break;
       } else {
-        const destinations = [[target.x - 1, target.y], [target.x + 1, target.y], [target.x, target.y - 1], [target.x, target.y + 1]]
-          .filter(([x, y]) => !isBlocked(battle, x, y, enemy.id))
-          .map(([x, y]) => ({ x, y, path: findPath(battle, enemy, x, y) }))
-          .filter((destination) => destination.path?.length)
-          .sort((a, b) => a.path.length - b.path.length);
-        const path = destinations[0]?.path;
-        if (path?.length) {
-          const step = path[Math.min(path.length, enemy.move) - 1];
+        const candidates = [];
+        for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
+          const path = findPath(battle, enemy, x, y, enemy.move);
+          if (!path?.length) continue;
+          const rangeDistance = distance({ x, y }, target);
+          const desiredDistance = enemy.kind === "ranged" ? Math.max(1, enemy.range - 1) : enemy.range;
+          candidates.push({ x, y, path, score: Math.max(0, rangeDistance - desiredDistance) * 10 + path.length });
+        }
+        candidates.sort((a, b) => a.score - b.score || a.path.length - b.path.length);
+        const destination = candidates[0];
+        if (destination) {
+          const step = destination.path[destination.path.length - 1];
           enemy.x = step.x;
           enemy.y = step.y;
           pushLog(battle, `${enemy.name}逼近${target.name}。`);
