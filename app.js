@@ -1,6 +1,8 @@
 (function () {
   "use strict";
   const E = window.JianghuEngine;
+  const Audio = window.JianghuAudio;
+  const FX = window.JianghuFX;
   const app = document.getElementById("app");
   const game = E.createGame();
   let boardMode = null;
@@ -10,7 +12,11 @@
   let enemyPresentationPlaying = false;
   const deathAnimationPlayed = new Set();
 
-  const GLYPHS = { qin: "秦", yue: "岳", lan: "兰", fei: "费" };
+  const GLYPHS = { qin: "秦", yue: "岳", lan: "费", lan2: "兰", fei: "费" };
+
+  function sfx(name) {
+    Audio?.play(name);
+  }
 
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (char) => ({
@@ -47,7 +53,8 @@
   function header() {
     return `<header class="topbar">
       <div class="brand"><div class="brand-mark"><span>武</span></div><div class="brand-title">江湖试剑</div></div>
-      <div class="top-meta"><span><i class="live-dot"></i>战斗原型</span><span class="top-meta-extra">两场演武 · 纯机制测试</span></div>
+      <div class="top-meta"><span><i class="live-dot"></i>战斗原型</span><span class="top-meta-extra">四场演武 · 纯机制测试</span>
+        <button type="button" id="toggle-sound" class="icon-button" aria-pressed="true" title="开关音效">音</button></div>
     </header>`;
   }
 
@@ -56,40 +63,97 @@
       const weapon = currentWeapon(hero);
       const speed = heroSpeed(hero);
       const ap = E.actionPointsForSpeed(speed);
+      const loadout = game.loadouts[hero.id];
+      const skillNames = loadout.skills.map((id) => E.SKILLS[id]?.short || E.SKILLS[id]?.name).filter(Boolean);
       return `<div class="summary-line"><span class="portrait" style="width:29px;height:29px;flex-basis:29px;font-size:16px">${GLYPHS[hero.id]}</span>
-        <span><strong>${escapeHtml(hero.name)}</strong><br><small>${escapeHtml(weapon.name)}</small></span><span class="speed-tag">${speed}速 · ${ap}行</span></div>`;
+        <span><strong>${escapeHtml(hero.name)}</strong><br><small>${escapeHtml(weapon.name)} · ${escapeHtml(skillNames.join("、") || "无招式")}</small></span><span class="speed-tag">${speed}速 · ${ap}行</span></div>`;
     }).join("");
   }
 
+  function weaponPicker(hero) {
+    const loadout = game.loadouts[hero.id];
+    return `<div class="field"><label>兵器</label><select data-weapon-hero="${hero.id}">
+      ${hero.weapons.map((id) => `<option value="${id}" ${loadout.weapon === id ? "selected" : ""}>${escapeHtml(E.WEAPONS[id].name)} · ${weaponRule(E.WEAPONS[id])}</option>`).join("")}
+    </select></div>`;
+  }
+
+  function accessoryPicker(hero) {
+    const loadout = game.loadouts[hero.id];
+    const options = Object.entries(E.ACCESSORIES)
+      .filter(([id]) => id !== "none")
+      .map(([id, data]) => `<option value="${id}" ${loadout.accessory === id ? "selected" : ""}>${escapeHtml(data.name)}${data.armor ? ` · 护甲+${data.armor}` : ""}${data.qi ? ` · 内力+${data.qi}` : ""}${data.move ? ` · 移动+${data.move}` : ""}</option>`).join("");
+    return `<div class="field"><label>饰品</label><select data-accessory-hero="${hero.id}">
+      <option value="none" ${loadout.accessory === "none" ? "selected" : ""}>无</option>${options}
+    </select></div>`;
+  }
+
+  function skillPicker(hero) {
+    const loadout = game.loadouts[hero.id];
+    const available = E.getSkillOptions(game, hero.id);
+    const chips = available.map((skill) => {
+      const on = loadout.skills.includes(skill.id);
+      const full = loadout.skills.length >= 4 && !on;
+      return `<label class="skill-chip ${on ? "on" : ""}" title="${escapeHtml(skill.description)}">
+        <input type="checkbox" data-skill-hero="${hero.id}" value="${skill.id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>
+        <i>${escapeHtml(skill.short || skill.name)}</i><span>${skill.cost}行动${skill.qi ? `·${skill.qi}内力` : ""}</span>
+      </label>`;
+    }).join("");
+    return `<div class="skills-row">${chips}</div>`;
+  }
+
+  function talentPicker(hero) {
+    const loadout = game.loadouts[hero.id];
+    const options = hero.talents.map((talent) => {
+      const on = loadout.talents.includes(talent.id);
+      const full = loadout.talents.length >= 2 && !on;
+      return `<label class="talent-option">
+        <input type="checkbox" data-talent-hero="${hero.id}" value="${talent.id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>
+        <span class="talent-copy"><b>${escapeHtml(talent.name)}</b><small>${escapeHtml(talent.desc)}</small></span>
+      </label>`;
+    }).join("");
+    return `<div class="talent-grid">${options}</div>`;
+  }
+
   function setupScreen() {
-    const between = game.encounter === "boss";
-    const stageName = between ? "寨中校场" : "山道遭遇";
-    const sideTitle = between ? "首战告捷" : "演武编队";
-    const sideText = between
-      ? "首战数据已记录。整备完成后继续挑战寨主。"
+    const total = E.ENCOUNTER_ORDER.length;
+    const index = Math.max(0, E.ENCOUNTER_ORDER.indexOf(game.encounter));
+    const current = E.MAPS[game.encounter];
+    const nextEncounter = game.nextEncounter || game.encounter;
+    const nextMap = E.MAPS[nextEncounter];
+    const isFinal = index >= total - 1;
+    const stageName = current?.title || "山道遭遇";
+    const sideTitle = index > 0 ? `第 ${index + 1} 战` : "演武编队";
+    const sideText = index > 0
+      ? `整备完成后继续挑战${nextMap?.title || "下一场"}。`
       : "两名队员迎战山匪，熟悉移动与攻击。";
-    const cta = between ? "整备完毕 · 挑战寨主" : "开始演武";
+    const cta = index > 0 ? `整备完毕 · 前往${nextMap?.title || "下一场"}` : "开始演武";
     const roster = E.HEROES.map((hero) => {
       const speed = heroSpeed(hero);
       const weapon = currentWeapon(hero);
+      const loadout = game.loadouts[hero.id];
       return `<article class="hero-card">
         <div class="hero-top"><div class="portrait">${GLYPHS[hero.id]}</div>
           <div class="hero-name"><h2>${escapeHtml(hero.name)}</h2><div>${escapeHtml(hero.epithet)}</div></div>
           <div class="hero-stats"><b>${speed} 速</b><small>${E.actionPointsForSpeed(speed)} 行动点 · 2 气血</small></div>
         </div>
         <div class="innate">兵器：${escapeHtml(weapon.name)} · 移动 ${weapon.move} 格 · ${weaponRule(weapon)}</div>
+        <div class="form-row">${weaponPicker(hero)}${accessoryPicker(hero)}</div>
+        <div class="talent-title">招式（最多 4 招）</div>
+        ${skillPicker(hero)}
+        <div class="talent-title">天赋（最多 2 项）</div>
+        ${talentPicker(hero)}
         <div class="combat-talent-pick"><div class="talent-title">选择一级天赋</div><div class="combat-talent-grid">
-          <label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="" data-hero-id="${hero.id}" data-combat-talent ${game.loadouts[hero.id].combatTalent ? "" : "checked"}>
+          <label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="" data-hero-id="${hero.id}" data-combat-talent ${loadout.combatTalent ? "" : "checked"}>
             <span><b>暂不选择</b><small>保留空位</small></span></label>
-          ${E.COMBAT_TALENTS.map((talent) => `<label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="${talent.id}" data-hero-id="${hero.id}" data-combat-talent ${game.loadouts[hero.id].combatTalent === talent.id ? "checked" : ""}>
+          ${E.COMBAT_TALENTS.map((talent) => `<label class="combat-talent-choice"><input type="radio" name="combat-talent-${hero.id}" value="${talent.id}" data-hero-id="${hero.id}" data-combat-talent ${loadout.combatTalent === talent.id ? "checked" : ""}>
             <span><small>${talent.tree}天赋树</small><b>${escapeHtml(talent.name)}</b><small>${escapeHtml(talent.description)}</small></span></label>`).join("")}
         </div></div>
       </article>`;
     }).join("");
     return `${header()}<main class="layout">
       <div class="section-head">
-        <div><div class="eyebrow">COMBAT PROTOTYPE / 01</div><h1>${between ? "继续演武" : "出战整备"}</h1><p class="subtitle">两名队员 · 移动与攻击</p></div>
-        <div class="combat-status">${between ? "遭遇 02 / 02" : "遭遇 01 / 02"}</div>
+        <div><div class="eyebrow">COMBAT PROTOTYPE / 01</div><h1>${index > 0 ? "继续演武" : "出战整备"}</h1><p class="subtitle">两名队员 · 兵器、招式与天赋</p></div>
+        <div class="combat-status">遭遇 ${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}</div>
       </div>
       <div class="setup-grid">
         <section class="roster">${roster}</section>
@@ -97,9 +161,10 @@
           <div class="eyebrow">TACTICAL PREVIEW</div><h2>${sideTitle}</h2><p>${sideText}</p>
           <div class="roster-summary">${loadoutSummary()}</div>
           <button class="primary full" id="start-battle">${cta} <span aria-hidden="true">→</span></button>
-          <p class="footnote" style="text-align:left">下一战：${stageName}</p>
+          <p class="footnote" style="text-align:left">本场：${stageName}${isFinal ? "" : ` · 下一战：${nextMap?.title || ""}`}</p>
           <div class="rule-note"><b>行动</b><br>每名队员按速度依次行动。移动和攻击各消耗 1 点行动；浅绿格为可移动范围，红棕格为攻击范围。</div>
-          <div class="rule-note" style="margin-top:8px"><b>演武目标</b><br>击败山道的两名山匪，再挑战会预告范围重击的寨主。</div>
+          <div class="rule-note" style="margin-top:8px"><b>招式</b><br>重招造成 2 点伤害，轻招造成 1 点；护甲每点抵消 1 点伤害。群攻招式命中范围内所有敌人。</div>
+          <div class="rule-note" style="margin-top:8px"><b>演武目标</b><br>连过山道遭遇、林间伏击、山道关隘，最后挑战会预告范围重击的寨主。</div>
         </aside>
       </div>
       <div class="footnote">离线本地原型 · 可直接浏览器打开</div>
@@ -177,12 +242,15 @@
     const deadClass = unit.alive ? "" : ` dead${deathClass}`;
     const activeClass = unit.id === activeId ? " active-unit" : "";
     const bossClass = unit.kind === "boss" ? " boss" : "";
+    // 寨主狂化后有明显的视觉标识
+    const enrageClass = unit.enraged ? " enraged-unit" : "";
     const effects = [
       unit.blockNextPhysical ? { icon: "盾", name: "卸力：格挡下一次物理攻击", kind: "guard" } : null,
       unit.rooted ? { icon: "缠", name: "缠绕：本回合无法移动", kind: "root" } : null,
+      unit.enraged ? { icon: "狂", name: "狂化：速度与招式提升", kind: "enrage" } : null,
     ].filter(Boolean);
     const effectLabel = effects.length ? ` · ${effects.map((effect) => effect.name).join(" · ")}` : "";
-    return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}${unit.rooted ? " rooted-unit" : ""}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血${effectLabel}">
+    return `<div class="unit ${unit.team}${bossClass}${deadClass}${activeClass}${enrageClass}${unit.rooted ? " rooted-unit" : ""}" style="--unit-color:${unit.color}" title="${escapeHtml(unit.name)} · ${unit.hp}/${unit.maxHp} 气血${effectLabel}">
       <canvas class="sprite" width="64" height="64" data-unit="${unit.id}" aria-hidden="true"></canvas>
       <span class="hp-mini"><i style="width:${Math.max(0, (unit.hp / unit.maxHp) * 100)}%"></i></span>
       <span class="unit-name">${escapeHtml(unit.name)}</span>
@@ -192,6 +260,14 @@
 
   function boardModeTargets(battle, mode, actor) {
     if (!mode || mode.kind === "move") return [];
+    // 护援类招式选择队友
+    if (mode.kind === "ally") {
+      const skill = mode.skillId ? E.SKILLS[mode.skillId] : null;
+      const range = skill ? skill.range : 3;
+      return E.livingUnits(battle, "hero")
+        .filter((unit) => unit.id !== actor.id && E.distance(actor, unit) <= range)
+        .map((unit) => E.positionKey(unit.x, unit.y));
+    }
     if (mode.kind === "attack" && !mode.skillId) {
       return [...E.attackPreview(game, actor).targetIds]
         .map((id) => E.unitById(battle, id))
@@ -199,9 +275,11 @@
         .map((unit) => E.positionKey(unit.x, unit.y));
     }
     const skill = mode.skillId ? E.SKILLS[mode.skillId] : null;
-    const range = skill ? E.skillRangeFor(game, actor, mode.skillId) : actor.range;
-    return E.livingUnits(battle, mode.kind === "ally" ? "hero" : "enemy")
-      .filter((unit) => unit.id !== actor.id && E.distance(actor, unit) <= range)
+    if (!skill) return [];
+    const range = E.skillRangeFor(game, actor, mode.skillId);
+    // 群攻招式锁定范围内所有敌人；单体招式锁定射程内的敌人
+    return E.livingUnits(battle, "enemy")
+      .filter((unit) => E.distance(actor, unit) <= range)
       .map((unit) => E.positionKey(unit.x, unit.y));
   }
 
@@ -272,14 +350,18 @@
   }
 
   function heroActivePanel(actor) {
-    const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
+    const loadout = actor.heroId ? game.loadouts[actor.heroId] : null;
+    const weapon = loadout ? E.WEAPONS[loadout.weapon] : null;
     const hpPercent = Math.max(0, actor.hp / actor.maxHp * 100);
     const apTotal = E.actionPointsForSpeed(actor.speed);
     const effects = [
       actor.blockNextPhysical ? "卸力 · 可格挡下一次物理攻击" : "",
       actor.rooted ? "缠绕中 · 本回合无法移动" : "",
     ].filter(Boolean);
-    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId]}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}</small>${effects.map((effect) => `<small class="combat-effect">${effect}</small>`).join("")}</div></div>
+    const weaponLine = weapon
+      ? `${escapeHtml(weapon.name)} · ${actor.move} 格移动 · ${weaponRule(weapon)}`
+      : `${escapeHtml(actor.epithet || "")}`;
+    return `<div class="active-info"><div class="portrait">${GLYPHS[actor.heroId] || "敌"}</div><div><strong>${escapeHtml(actor.name)} <span style="color:var(--gold)">· ${actor.speed} 速</span></strong><small>${weaponLine}</small>${effects.map((effect) => `<small class="combat-effect">${effect}</small>`).join("")}</div></div>
       <div class="meter-label"><span>气血</span><span>${actor.hp} / ${actor.maxHp}</span></div><div class="meter"><i style="width:${hpPercent}%"></i></div>
       <div class="ap-row">${Array.from({ length: apTotal }, (_, index) => `<i class="ap-pip ${index >= actor.ap ? "spent" : ""}"></i>`).join("")}<span class="ap-label">行动 ${actor.ap} / ${apTotal}</span></div>`;
   }
@@ -290,15 +372,44 @@
       <span class="action-icon">${icon}</span><span class="action-copy"><b>${escapeHtml(name)}</b><small>${escapeHtml(cost)}</small></span></button>`;
   }
 
+  const SKILL_ICONS = {
+    iron_break: "岳", heavy_throw: "掷", lunge: "刺", crescent: "斩", staff_sweep: "棍",
+    dart_barrage: "蝗", pinning_dart: "钉", parry: "守", windstep: "踏", bodyguard: "护",
+    palm_burst: "掌", cyclone_palm: "风",
+  };
+
+  function skillCostLabel(skill) {
+    const parts = [`${skill.cost} 行动`];
+    if (skill.qi) parts.push(`${skill.qi} 内力`);
+    if (skill.damage) parts.push(`${skill.damage >= 20 ? "重" : "轻"}伤`);
+    if (skill.range) parts.push(`${skill.range} 格`);
+    return parts.join(" · ");
+  }
+
   function actionPanel(actor) {
     const hero = activeHeroCharacter(actor);
-    const buttons = [
+    // 敌方行动动画期间当前行动者可能不是英雄，此时没有整备信息
+    const loadout = actor.heroId ? game.loadouts[actor.heroId] : null;
+    const buttons = loadout ? [
       actionButton("basic-attack", "⚔", "普通攻击", "1 行动", { kind: "attack" }, actor.ap < 1 || !!actor.thrownWeapon, "点击后选择攻击距离内的敌人"),
       actionButton("move", "↗", "移动", actor.rooted ? "本回合受缠绕" : `1 行动 · ${actor.move} 格`, { kind: "move" }, actor.ap < 1 || actor.rooted, actor.rooted ? "缠绕期间无法移动" : "选择高亮的可达格"),
-    ];
+    ] : [];
+    const skills = loadout ? loadout.skills.map((id) => E.SKILLS[id]).filter(Boolean) : [];
+    const skillButtons = skills.map((skill) => {
+      const affordable = actor.ap >= skill.cost && actor.qi >= skill.qi;
+      const hint = `${skill.name}：${skill.description}`;
+      return actionButton(skill.id, SKILL_ICONS[skill.id] || "式", skill.name, skillCostLabel(skill), { kind: "attack", skillId: skill.id }, !affordable, hint);
+    });
+    if (!loadout) {
+      return `${hero ? heroActivePanel(actor) : ""}
+        <div class="meter-label"><span>敌方行动</span><span>${escapeHtml(actor.epithet || "")}</span></div>
+        <div class="rule-note">${escapeHtml(actor.name)}正在行动……</div>`;
+    }
     return `${hero ? heroActivePanel(actor) : ""}
       <div class="meter-label"><span>当前行动</span><span>${escapeHtml(actor.epithet || "")}</span></div>
-      <div class="action-list">${buttons.join("")}</div>`;
+      <div class="action-list">${buttons.join("")}</div>
+      ${skillButtons.length ? `<div class="meter-label"><span>招式</span><span>${loadout.skills.length} 招</span></div>
+      <div class="action-list skill-list">${skillButtons.join("")}</div>` : ""}`;
   }
 
   function teamPanel(battle) {
@@ -318,9 +429,21 @@
   function modeHint(actor) {
     if (!boardMode) return `浅绿格可直接移动；选择攻击后点击范围内敌人。剩余 <b>${actor.ap}</b> 点行动。`;
     if (boardMode.kind === "move") return `选择浅绿色可达格；${boardMode.skillId ? "轻功移动四格。" : `本次最多 ${actor.move} 格。`}`;
-    const weapon = E.WEAPONS[game.loadouts[actor.heroId].weapon];
+    // 敌方行动期间没有整备信息
+    const loadout = actor.heroId ? game.loadouts[actor.heroId] : null;
+    if (!loadout) return `${escapeHtml(actor.name)}正在行动……`;
+    const weapon = E.WEAPONS[loadout.weapon];
+    // 招式模式给出专属提示
+    if (boardMode.skillId) {
+      const skill = E.SKILLS[boardMode.skillId];
+      if (!skill) return "点击范围内的敌人。";
+      const range = E.skillRangeFor(game, actor, boardMode.skillId);
+      const damage = skill.damage ? (skill.damage >= 20 ? "重招 2 点伤害" : "轻招 1 点伤害") : "";
+      const extra = skill.type === "area" ? "命中范围内所有敌人。" : "";
+      return `${escapeHtml(skill.name)} · ${escapeHtml(skill.description)} ${damage} · 射程 ${range} 格。${extra}`;
+    }
     if (boardMode.kind === "attack" && !boardMode.skillId) {
-      const talent = game.loadouts[actor.heroId].combatTalent;
+      const talent = loadout.combatTalent;
       return weapon.attackPattern === "line" && talent === "ranged_pierce"
         ? "弩沿上下左右贯穿整条射线；穿过障碍与单位，命中沿途所有人（包括队友）。目标需距你至少两格。"
         : weapon.attackPattern === "line"
@@ -329,7 +452,7 @@
           ? "匕首只能攻击上下左右相邻一格。"
           : "点击攻击范围内的敌人。";
     }
-    const talent = game.loadouts[actor.heroId].combatTalent;
+    const talent = loadout.combatTalent;
     const weaponType = weapon.type;
     if (talent === "melee_burst" && weaponType !== "crossbow" && weaponType !== "darts") return "点击攻击范围内的敌人；近战攻击有 50% 概率造成 2 点伤害。";
     if (talent === "melee_guard" && weaponType !== "crossbow" && weaponType !== "darts") return "点击攻击范围内的敌人；近战攻击后获得一次格挡，抵消下一次物理攻击。";
@@ -343,22 +466,25 @@
     if (!actor) return `${header()}<main class="layout"><h1>战斗状态异常</h1><button id="return-setup" class="secondary">返回整备</button></main>`;
     const boss = battle.encounter === "boss";
     const bossUnit = battle.units.find((unit) => unit.kind === "boss");
+    const total = E.ENCOUNTER_ORDER.length;
+    const index = Math.max(0, E.ENCOUNTER_ORDER.indexOf(battle.encounter));
     const modeLabel = boardMode ? (boardMode.skillId ? E.SKILLS[boardMode.skillId].name : boardMode.kind === "move" ? "移动" : boardMode.kind === "attack" ? "攻击" : "护援") : "待命";
+    const stageLabel = boss ? "BOSS ENCOUNTER" : "SKIRMISH";
     return `${header()}<main class="layout">
       <div class="section-head">
-        <div class="combat-head"><div><div class="eyebrow">ROUND ${String(battle.round).padStart(2, "0")} / ${boss ? "BOSS ENCOUNTER" : "SKIRMISH"}</div>
+        <div class="combat-head"><div><div class="eyebrow">ROUND ${String(battle.round).padStart(2, "0")} / ${stageLabel}</div>
           <h1>${escapeHtml(battle.title)}</h1><p class="subtitle">${boss ? "观察预警，离开红色区域或打断蓄势。" : "逐个清除威胁，留意远程敌人与掩体。"}</p></div></div>
-        <div class="combat-status">遭遇 <b>${boss ? "02" : "01"}</b> / 02</div>
+        <div class="combat-status">遭遇 <b>${String(index + 1).padStart(2, "0")}</b> / ${String(total).padStart(2, "0")}</div>
       </div>
       <div class="combat-layout">
         <section class="battle-column">
-          <div class="battle-header"><div class="battle-title"><strong>${boss ? "寨中校场" : "山道"} · 战场</strong><span>10 × 8 格</span></div><div class="turn-order"><span class="turn-order-label">行动序列</span>${nextOrderMarkup(battle)}</div></div>
+          <div class="battle-header"><div class="battle-title"><strong>${escapeHtml(battle.title)} · 战场</strong><span>10 × 8 格</span></div><div class="turn-order"><span class="turn-order-label">行动序列</span>${nextOrderMarkup(battle)}</div></div>
           <div class="battle-wrap">${boardMarkup()}</div>
           <div class="toolbar"><span class="toolbar-hint">操作：${modeLabel} · ${modeHint(actor)}</span><div><button id="cancel-mode" class="secondary" ${boardMode ? "" : "disabled"}>取消</button> <button id="end-turn" class="secondary">结束回合</button></div></div>
         </section>
         <aside class="battle-sidebar">
           <section class="combat-panel"><h3>当前行动 · ${escapeHtml(actor.name)}</h3>${actionPanel(actor)}</section>
-          ${boss ? `<section class="combat-panel"><h3>寨主气血</h3><div class="meter-label"><span>铁面寨主</span><span>${bossUnit.hp} / ${bossUnit.maxHp}</span></div><div class="meter"><i style="width:${Math.max(0, bossUnit.hp / bossUnit.maxHp * 100)}%;background:#dd725b"></i></div><div class="rule-note" style="margin-top:8px">${bossUnit.warning ? "⚠ 红色区域预警中：寨主下次行动将重击。封步钉可打断蓄势。" : bossUnit.recovery > 0 ? "寨主正在收势，是进攻窗口。" : "寨主尚未蓄力。"}</div></section>` : ""}
+          ${boss ? `<section class="combat-panel"><h3>寨主气血</h3><div class="meter-label"><span>铁面寨主</span><span>${bossUnit.hp} / ${bossUnit.maxHp}</span></div><div class="meter"><i style="width:${Math.max(0, bossUnit.hp / bossUnit.maxHp * 100)}%;background:#dd725b"></i></div><div class="rule-note" style="margin-top:8px">${bossUnit.enraged ? "🔥 寨主已狂化：速度提升，重震范围扩大。" : bossUnit.warning ? "⚠ 红色区域预警中：寨主下次行动将重击。封步钉可打断蓄势。" : bossUnit.recovery > 0 ? "寨主正在收势，是进攻窗口。" : "寨主尚未蓄力。"}</div></section>` : ""}
           <section class="combat-panel"><h3>小队状态</h3><div class="combat-side-team">${teamPanel(battle)}</div></section>
           <section class="combat-panel"><h3>战斗记录</h3><ul class="log-list">${logPanel(battle)}</ul></section>
         </aside>
@@ -368,23 +494,27 @@
 
   function resultScreen() {
     const isVictory = game.phase !== "defeat";
-    const title = game.phase === "intermission" ? "山道已肃清" : game.phase === "complete" ? "演武完成" : "队伍暂退";
+    const total = E.ENCOUNTER_ORDER.length;
+    const index = Math.max(0, E.ENCOUNTER_ORDER.indexOf(game.encounter));
+    const nextMap = E.MAPS[game.nextEncounter];
+    const stageName = E.MAPS[game.encounter]?.title || "";
+    const title = game.phase === "intermission" ? `${stageName}已肃清` : game.phase === "complete" ? "演武完成" : "队伍暂退";
     const sub = game.phase === "intermission"
-      ? "两名队员守住阵线。继续挑战寨主。"
-      : game.phase === "complete" ? "两场战斗已结束。" : "本场挑战失败，可以立刻重试。";
+      ? `两名队员守住阵线。继续挑战${nextMap?.title || "下一场"}。`
+      : game.phase === "complete" ? "四场战斗全部结束。" : "本场挑战失败，可以立刻重试。";
     const stats = game.lastStats || {};
     const next = game.phase === "intermission";
     const retry = game.phase === "defeat";
-    const stage = game.encounter;
+    const clearedCount = game.cleared?.length || 0;
     return `${header()}<main class="layout"><section class="result-panel">
       <div class="result-icon">${isVictory ? "✓" : "↺"}</div><div class="eyebrow">${isVictory ? "ENCOUNTER CLEAR" : "TRY AGAIN"}</div>
       <h1>${title}</h1><p>${sub}</p>
-      <div class="result-stats"><div><b>${stats.rounds || game.battle.round}</b><small>战斗回合</small></div><div><b>${stats.damage || 0}</b><small>造成伤害</small></div><div><b>${stats.actions || 0}</b><small>行动次数</small></div><div><b>${stats.survivors ?? E.livingUnits(game.battle, "hero").length}</b><small>存活队员</small></div></div>
+      <div class="result-stats"><div><b>${stats.rounds || game.battle.round}</b><small>战斗回合</small></div><div><b>${stats.damage || 0}</b><small>造成伤害</small></div><div><b>${stats.actions || 0}</b><small>行动次数</small></div><div><b>${clearedCount} / ${total}</b><small>已通关关卡</small></div></div>
       <div class="result-actions">
-        ${next ? `<button class="primary" id="continue-boss">战间整备 · 前往寨中校场</button>` : ""}
+        ${next ? `<button class="primary" id="continue-boss">战间整备 · 前往${escapeHtml(nextMap?.title || "下一场")}</button>` : ""}
         ${retry ? `<button class="primary" id="retry-battle">重试本场</button>` : ""}
         ${game.phase === "complete" ? `<button class="primary" id="retry-boss">再试一次寨主</button>` : ""}
-        <button class="secondary" id="back-setup">${isVictory ? "返回整备" : "返回整备"}</button>
+        <button class="secondary" id="back-setup">返回整备</button>
       </div>
     </section></main>`;
   }
@@ -411,9 +541,37 @@
       E.sanitizeLoadout(game, input.dataset.heroId, { combatTalent: input.value || null });
       render();
     }));
+    document.querySelectorAll("[data-weapon-hero]").forEach((select) => select.addEventListener("change", () => {
+      E.sanitizeLoadout(game, select.dataset.weaponHero, { weapon: select.value });
+      render();
+    }));
+    document.querySelectorAll("[data-accessory-hero]").forEach((select) => select.addEventListener("change", () => {
+      E.sanitizeLoadout(game, select.dataset.accessoryHero, { accessory: select.value });
+      render();
+    }));
+    document.querySelectorAll("[data-skill-hero]").forEach((input) => input.addEventListener("change", () => {
+      const heroId = input.dataset.skillHero;
+      const loadout = game.loadouts[heroId];
+      const next = input.checked
+        ? [...loadout.skills, input.value].slice(0, 4)
+        : loadout.skills.filter((id) => id !== input.value);
+      E.sanitizeLoadout(game, heroId, { skills: next });
+      render();
+    }));
+    document.querySelectorAll("[data-talent-hero]").forEach((input) => input.addEventListener("change", () => {
+      const heroId = input.dataset.talentHero;
+      const loadout = game.loadouts[heroId];
+      const next = input.checked
+        ? [...loadout.talents, input.value].slice(0, 2)
+        : loadout.talents.filter((id) => id !== input.value);
+      E.sanitizeLoadout(game, heroId, { talents: next });
+      render();
+    }));
     document.getElementById("start-battle")?.addEventListener("click", () => {
       boardMode = null;
-      E.startEncounter(game, game.encounter === "boss" ? "boss" : "skirmish");
+      // nextEncounter 在整备阶段就是即将开打的关卡
+      E.startEncounter(game, game.nextEncounter || game.encounter);
+      sfx("select");
       render();
     });
   }
@@ -441,8 +599,10 @@
   }
 
   async function playActionAnimation(animation) {
-    if (!animation || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!animation) return;
     if (animation.type === "move") {
+      sfx("move");
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const unit = document.querySelector(`.sprite[data-unit="${animation.unitId}"]`)?.closest(".unit");
       if (!unit) return;
       const next = unit.getBoundingClientRect();
@@ -472,6 +632,37 @@
       attacker.style.setProperty("--lunge-y", `${Math.sign(to.top - from.top) * 5}px`);
       attacker.classList.add("attack-action");
       target.classList.add("hit-action");
+      // 音效与打击感：按招式重量选择不同的表现
+      const weight = animation.weight || "normal";
+      if (weight === "critical") {
+        sfx("critical");
+        FX?.impact(animation.targetId, "critical");
+        FX?.shake(1.2);
+        FX?.flash(animation.targetId);
+        FX?.damageNumber(animation.targetId, animation.damage ?? 1, "heavy");
+      } else if (weight === "heavy") {
+        sfx("heavy");
+        FX?.impact(animation.targetId, "heavy");
+        FX?.shake(1);
+        FX?.flash(animation.targetId);
+        FX?.damageNumber(animation.targetId, animation.damage ?? 2, "heavy");
+      } else if (weight === "skill") {
+        sfx("skill");
+        FX?.impact(animation.targetId, "normal");
+        FX?.shake(0.7);
+        FX?.flash(animation.targetId);
+        FX?.damageNumber(animation.targetId, animation.damage ?? 1, "normal");
+      } else if (weight === "blocked") {
+        sfx("guard");
+        FX?.impact(animation.targetId, "blocked");
+        FX?.damageNumber(animation.targetId, 0, "blocked");
+      } else {
+        sfx("slash");
+        FX?.impact(animation.targetId, "normal");
+        FX?.shake(0.5);
+        FX?.flash(animation.targetId);
+        FX?.damageNumber(animation.targetId, animation.damage ?? 1, "normal");
+      }
       await wait(360);
       window.setTimeout(() => {
         attacker.classList.remove("attack-action");
@@ -493,20 +684,42 @@
     } else if (game.battle.activeId !== actorId || game.phase !== "combat") {
       undoStack = [];
     }
+    // 取出一轮的表现事件，用于音效与特效
+    const fxEvents = game.battle?.fxEvents?.splice(0) || [];
     const events = game.presentationEvents?.splice(0) || [];
     if (events.length) {
-      playEnemyPresentation(events, animation);
+      playEnemyPresentation(events, animation, fxEvents);
       return;
     }
     render();
+    applyFxEvents(fxEvents);
     playActionAnimation(animation);
+  }
+
+  // 播放战斗事件对应的音效与特效
+  function applyFxEvents(fxEvents) {
+    if (!fxEvents?.length) return;
+    fxEvents.forEach((event) => {
+      if (event.type === "blocked") {
+        sfx("guard");
+        FX?.impact(event.targetId, "blocked");
+        FX?.damageNumber(event.targetId, 0, "blocked");
+        return;
+      }
+      const kind = event.type === "heavy" ? "heavy" : "normal";
+      sfx(kind === "heavy" ? "heavy" : "slash");
+      FX?.impact(event.targetId, kind);
+      FX?.flash(event.targetId);
+      FX?.shake(kind === "heavy" ? 1 : 0.5);
+      FX?.damageNumber(event.targetId, event.damage ?? 1, kind === "heavy" ? "heavy" : "normal");
+    });
   }
 
   function wait(ms) {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
-  async function playEnemyPresentation(events, playerAnimation) {
+  async function playEnemyPresentation(events, playerAnimation, playerFxEvents = []) {
     enemyPresentationPlaying = true;
     const finalBattle = game.battle;
     const finalPhase = game.phase;
@@ -518,12 +731,15 @@
     render();
     document.querySelector(`.unit [data-unit="${events[0].unitId}"]`)?.closest(".unit")?.classList.add("enemy-thinking");
     if (playerAnimation) await playActionAnimation(playerAnimation);
+    applyFxEvents(playerFxEvents);
     await wait(600);
     for (const event of events.slice(1)) {
       const previousUnit = event.type === "move"
         ? document.querySelector(`.sprite[data-unit="${event.unitId}"]`)?.closest(".unit")
         : null;
       const previousPosition = previousUnit?.getBoundingClientRect();
+      // 该步骤产生的新表现事件
+      const stepFx = event.state.fxEvents?.splice(0) || [];
       game.battle = event.state;
       game.phase = "combat";
       game.outcome = null;
@@ -536,7 +752,10 @@
         const targetMatch = latest?.match(/攻击(.+?)，造成/);
         const target = event.state.units.find((unit) => unit.name === targetMatch?.[1]);
         if (target) await playActionAnimation({ type: "attack", attackerId: event.unitId, targetId: target.id });
+      } else if (event.type === "warning") {
+        sfx("warning");
       }
+      applyFxEvents(stepFx);
       await wait(event.type === "move" ? 420 : 700);
     }
     game.battle = finalBattle;
@@ -582,9 +801,9 @@
       report(E.protectAlly(game, target.id, boardMode.skillId));
       return;
     }
-    if (E.canAttackTarget(game, actor, target)) {
+    if (E.canAttackTarget(game, actor, target, boardMode.skillId || null)) {
       const snapshot = JSON.stringify(battle);
-      report(E.performAttack(game, target.id), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
+      report(E.performAttack(game, target.id, boardMode.skillId || null), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
     }
     else toast("目标不在兵器的有效攻击线上，或射线被阻挡。");
   }
@@ -615,9 +834,15 @@
   }
 
   function bindResultEvents() {
-    document.getElementById("continue-boss")?.addEventListener("click", () => { game.encounter = "boss"; game.phase = "setup"; render(); });
+    document.getElementById("continue-boss")?.addEventListener("click", () => {
+      game.encounter = game.nextEncounter || game.encounter;
+      game.phase = "setup";
+      render();
+    });
     document.getElementById("back-setup")?.addEventListener("click", () => {
-      if (game.phase === "intermission" || game.phase === "complete") game.encounter = "boss";
+      if (game.phase === "intermission" || game.phase === "complete") {
+        game.encounter = game.nextEncounter || game.encounter;
+      }
       boardMode = null;
       game.phase = "setup";
       render();
@@ -630,6 +855,16 @@
     if (game.phase === "combat") bindBattleEvents();
     else if (["intermission", "complete", "defeat"].includes(game.phase)) bindResultEvents();
     else bindSetupEvents();
+    // 音效开关
+    document.getElementById("toggle-sound")?.addEventListener("click", (event) => {
+      const button = event.currentTarget;
+      const enabled = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", enabled ? "true" : "false");
+      button.textContent = enabled ? "音" : "静";
+      button.classList.toggle("muted", !enabled);
+      Audio?.setEnabled(enabled);
+      if (enabled) sfx("select");
+    });
   }
 
   app.addEventListener("click", (event) => {
