@@ -414,7 +414,7 @@ test("the boss also has two health and attacks through its warning area", () => 
   assert.equal(game.battle.units.filter((unit) => unit.team === "hero").length, 2);
 });
 
-test("victory advances from the skirmish to the boss setup", () => {
+test("victory advances from the skirmish to the next encounter", () => {
   const game = setup();
   const battle = game.battle;
   const qin = E.unitById(battle, "qin");
@@ -434,5 +434,7 @@ test("victory advances from the skirmish to the boss setup", () => {
   const result = E.performAttack(game, target.id);
   assert.equal(result.result, "victory");
   assert.equal(game.phase, "intermission");
-  assert.equal(game.nextEncounter, "boss");
+  // 关卡流程：山道遭遇 → 林间伏击 → 山道关隘 → 寨中校场
+  assert.equal(game.nextEncounter, "ambush");
+  assert.deepEqual(E.ENCOUNTER_ORDER, ["skirmish", "ambush", "captain", "boss"]);
 });

@@ -170,10 +170,36 @@
   const PLAYABLE_HEROES = HEROES.slice(0, 2);
 
   const ENEMIES = {
-    bruiser: { name: "山匪刀手", epithet: "近战", color: "#c66b52", maxHp: 48, armor: 1, speed: 4, ap: 2, move: 3, power: 15, range: 1, kind: "melee", weaponId: "dagger" },
-    archer: { name: "山匪弩手", epithet: "远程", color: "#ac6b5a", maxHp: 34, armor: 0, speed: 6, ap: 2, move: 3, power: 12, range: Infinity, kind: "ranged", weaponId: "crossbow" },
-    guard: { name: "寨中护卫", epithet: "重防", color: "#9c665d", maxHp: 58, armor: 2, speed: 3, ap: 1, move: 2, power: 18, range: 1, kind: "melee" },
-    boss: { name: "铁面寨主", epithet: "首领", color: "#c2483c", maxHp: 206, armor: 2, speed: 5, ap: 2, move: 3, power: 22, range: 1, kind: "boss" },
+    bruiser: {
+      name: "山匪刀手", epithet: "近战", color: "#c66b52", maxHp: 48, armor: 1, speed: 4, ap: 2, move: 3, power: 15, range: 1,
+      kind: "melee", weaponId: "dagger",
+      ai: { aggression: 0.6, prefersFlank: 0.5, guardsWhenLow: 0, focusLowest: true },
+    },
+    archer: {
+      name: "山匪弩手", epithet: "远程", color: "#ac6b5a", maxHp: 34, armor: 0, speed: 6, ap: 2, move: 3, power: 12, range: Infinity,
+      kind: "ranged", weaponId: "crossbow",
+      ai: { aggression: 0.2, prefersFlank: 0.2, guardsWhenLow: 0.35, focusLowest: false, keepDistance: 4 },
+    },
+    guard: {
+      name: "寨中护卫", epithet: "重防", color: "#9c665d", maxHp: 58, armor: 2, speed: 3, ap: 1, move: 2, power: 18, range: 1,
+      kind: "melee",
+      ai: { aggression: 0.4, prefersFlank: 0.1, guardsWhenLow: 0.5, focusLowest: false, protector: true },
+    },
+    hound: {
+      name: "猎户", epithet: "游猎", color: "#b57a4e", maxHp: 30, armor: 0, speed: 7, ap: 2, move: 4, power: 11, range: 1,
+      kind: "melee", weaponId: "dagger",
+      ai: { aggression: 0.95, prefersFlank: 0.8, guardsWhenLow: 0, focusLowest: true },
+    },
+    captain: {
+      name: "刀疤队正", epithet: "悍将", color: "#b8503f", maxHp: 68, armor: 1, speed: 6, ap: 2, move: 3, power: 17, range: 1,
+      kind: "melee", weaponId: "dagger",
+      ai: { aggression: 0.85, prefersFlank: 0.6, guardsWhenLow: 0.15, focusLowest: true },
+    },
+    boss: {
+      name: "铁面寨主", epithet: "首领", color: "#c2483c", maxHp: 206, armor: 2, speed: 5, ap: 2, move: 3, power: 22, range: 1,
+      kind: "boss",
+      ai: { aggression: 0.7, prefersFlank: 0.4, guardsWhenLow: 0, focusLowest: true },
+    },
   };
 
   const MAPS = {
@@ -185,6 +211,22 @@
         ["bruiser", 8, 2], ["archer", 8, 5],
       ],
     },
+    ambush: {
+      title: "林间伏击",
+      terrain: [[3, 1], [3, 3], [5, 2], [6, 5], [4, 6]],
+      heroes: [[1, 2], [1, 5]],
+      enemies: [
+        ["hound", 8, 2], ["archer", 9, 4], ["bruiser", 7, 6],
+      ],
+    },
+    captain: {
+      title: "山道关隘",
+      terrain: [[4, 2], [5, 2], [4, 5], [5, 5]],
+      heroes: [[1, 2], [1, 5]],
+      enemies: [
+        ["captain", 8, 3], ["archer", 9, 2], ["guard", 8, 5],
+      ],
+    },
     boss: {
       title: "寨中校场",
       terrain: [[4, 1], [5, 1], [4, 6], [5, 6]],
@@ -192,6 +234,7 @@
       enemies: [["boss", 8, 3]],
     },
   };
+  const ENCOUNTER_ORDER = ["skirmish", "ambush", "captain", "boss"];
 
   function freshBuild() {
     const loadouts = {};
@@ -214,8 +257,10 @@
       battle: null,
       encounter: "skirmish",
       nextEncounter: "skirmish",
+      encounterIndex: 0,
       outcome: null,
       lastStats: null,
+      cleared: [],
     };
   }
 
@@ -451,13 +496,17 @@
       return unit;
     });
     const units = [...heroes, ...enemies];
+    // 每关使用独立随机种子，便于复现 AI 的随机决策
+    const seedBase = 719311 + ENCOUNTER_ORDER.indexOf(encounter) * 91793;
     const battle = {
       title: map.title, encounter, round: 1, units, terrain: map.terrain.map(([x, y]) => positionKey(x, y)),
       order: [], turnIndex: 0, activeId: null,
-      log: [], result: null, randomSeed: encounter === "boss" ? 127863 : 719311,
+      log: [], result: null, randomSeed: seedBase,
       deathEvents: [],
       stats: { actions: 0, hits: 0, misses: 0, damage: 0, skills: {} },
       firstAttackByHero: {},
+      // 战斗事件流：供表现层消费音效与特效
+      fxEvents: [],
     };
     buildOrder(battle, true);
     pushLog(battle, `第 1 回合开始。按速度排序，每名角色行动一次。`);
@@ -467,6 +516,12 @@
   function pushLog(battle, message) {
     battle.log.unshift(message);
     battle.log = battle.log.slice(0, 16);
+  }
+
+  // 记录表现事件，供界面层播放音效与特效
+  function recordFx(battle, event) {
+    if (!battle.fxEvents) return;
+    battle.fxEvents.push(event);
   }
 
   function livingUnits(battle, team) {
@@ -514,7 +569,7 @@
 
   function startEncounter(game, encounter = "skirmish") {
     game.encounter = encounter;
-    game.nextEncounter = encounter;
+    game.encounterIndex = Math.max(0, ENCOUNTER_ORDER.indexOf(encounter));
     game.outcome = null;
     game.phase = "combat";
     game.battle = createBattle(game, encounter);
@@ -648,6 +703,7 @@
       target.blockNextPhysical = false;
       battle.stats.hits += 1;
       pushLog(battle, `${target.name}格挡了${attacker.name}的攻击。`);
+      recordFx(battle, { type: "blocked", targetId: target.id, attackerId: attacker.id });
       return { hit: true, damage: 0, blocked: true, chance: 100 };
     }
     // 守中架势：抵消下一次受击，并触发借势反击
@@ -655,6 +711,7 @@
       target.guarding = false;
       battle.stats.hits += 1;
       pushLog(battle, `${target.name}守中卸开了${attacker.name}的攻击。`);
+      recordFx(battle, { type: "blocked", targetId: target.id, attackerId: attacker.id });
       if (distance(target, attacker) === 1 && hasTalent(target, "riposte", battle) && target.riposteRound !== battle.round) {
         target.riposteRound = battle.round;
         pushLog(battle, `${target.name}借势反击${attacker.name}。`);
@@ -667,6 +724,7 @@
       target.rootGuardRound = battle.round;
       battle.stats.hits += 1;
       pushLog(battle, `${target.name}沉根站稳，卸去这一击。`);
+      recordFx(battle, { type: "blocked", targetId: target.id, attackerId: attacker.id });
       return { hit: true, damage: 0, blocked: true, chance: 100 };
     }
     // 定阵：未移动时受到的伤害减少 1 点
@@ -680,6 +738,13 @@
     battle.stats.hits += 1;
     battle.stats.damage += incoming;
     pushLog(battle, `${attacker.name}攻击${target.name}，造成 ${incoming} 点伤害。`);
+    recordFx(battle, {
+      type: incoming >= 2 ? "heavy" : "normal",
+      targetId: target.id,
+      attackerId: attacker.id,
+      damage: incoming,
+      lethal: target.hp <= 0,
+    });
     removeUnitIfDown(battle, target);
     return { hit: true, damage: incoming, chance: 100 };
   }
@@ -962,8 +1027,18 @@
       game.phase = "defeat";
       game.nextEncounter = battle.encounter;
     } else {
-      game.phase = battle.encounter === "boss" ? "complete" : "intermission";
-      game.nextEncounter = "boss";
+      // 关卡流程：山道遭遇 → 林间伏击 → 山道关隘 → 寨中校场
+      const index = ENCOUNTER_ORDER.indexOf(battle.encounter);
+      const nextIndex = index + 1;
+      if (nextIndex >= ENCOUNTER_ORDER.length) {
+        game.phase = "complete";
+        game.nextEncounter = battle.encounter;
+      } else {
+        game.phase = "intermission";
+        game.nextEncounter = ENCOUNTER_ORDER[nextIndex];
+        game.encounterIndex = nextIndex;
+      }
+      if (!game.cleared.includes(battle.encounter)) game.cleared.push(battle.encounter);
     }
   }
 
@@ -1030,6 +1105,123 @@
     }
   }
 
+  // —— 敌方 AI 决策辅助 ——
+
+  function enemyProfile(enemy) {
+    const base = ENEMIES[enemy.id.split("-")[0]]?.ai || {};
+    return {
+      aggression: base.aggression ?? 0.6,
+      prefersFlank: base.prefersFlank ?? 0.3,
+      guardsWhenLow: base.guardsWhenLow ?? 0,
+      focusLowest: base.focusLowest ?? false,
+      keepDistance: base.keepDistance ?? 0,
+      protector: base.protector ?? false,
+    };
+  }
+
+  // 某格是否被地形或队友遮蔽，远程单位躲在后面更安全
+  function isCovered(battle, x, y, from) {
+    const dx = Math.sign(from.x - x);
+    const dy = Math.sign(from.y - y);
+    let cx = x + dx;
+    let cy = y + dy;
+    while (inBounds(cx, cy) && !(cx === from.x && cy === from.y)) {
+      if (battle.terrain.includes(positionKey(cx, cy))) return true;
+      const blocker = battle.units.find((unit) => unit.alive && unit.x === cx && unit.y === cy);
+      if (blocker) return true;
+      cx += dx;
+      cy += dy;
+    }
+    return false;
+  }
+
+  // 该格到最近英雄的直线是否畅通，用于远程单位判断射击线路
+  function hasClearShot(battle, from, target) {
+    const dx = Math.sign(target.x - from.x);
+    const dy = Math.sign(target.y - from.y);
+    if (dx !== 0 && dy !== 0) return false;
+    const steps = Math.abs(target.x - from.x) + Math.abs(target.y - from.y);
+    if (steps < 2) return false;
+    for (let step = 1; step < steps; step += 1) {
+      const x = from.x + dx * step;
+      const y = from.y + dy * step;
+      if (battle.terrain.includes(positionKey(x, y))) return false;
+      if (battle.units.some((unit) => unit.alive && unit.x === x && unit.y === y)) return false;
+    }
+    return true;
+  }
+
+  // 选择攻击目标：结合距离、血量、威胁与击杀收益
+  function chooseEnemyTarget(battle, enemy, targets) {
+    const profile = enemyProfile(enemy);
+    const scored = targets.map((hero) => {
+      const dist = distance(enemy, hero);
+      const canHit = !!attackLine(battle, enemy, hero, battle.gameLoadouts || {});
+      let score = 0;
+      // 能打到手的优先
+      if (canHit) score += 100 - dist * 6;
+      // 残血优先收割
+      if (profile.focusLowest && hero.hp <= 1) score += 30;
+      if (hero.hp * 2 <= hero.maxHp) score += 10;
+      // 威胁评估：能打到自己且血量高的英雄更危险
+      const heroWeapon = hero.team === "hero" ? WEAPONS[battle.gameLoadouts?.[hero.heroId]?.weapon] : null;
+      if (heroWeapon && heroWeapon.range >= 2) score += 8;
+      if (hero.guardAllyId) score += 6;
+      return { hero, score, canHit, dist };
+    });
+    scored.sort((a, b) => b.score - a.score || a.dist - b.dist);
+    return scored[0] || null;
+  }
+
+  // 为敌人挑选最佳落脚点：综合距离、朝向、掩体与侧翼
+  function chooseEnemyDestination(battle, enemy, target, options = {}) {
+    const profile = enemyProfile(enemy);
+    const keepDistance = options.keepDistance ?? profile.keepDistance;
+    const desired = keepDistance || (enemy.weaponId === "crossbow" ? 3 : enemy.range);
+    const candidates = [];
+    for (let y = 0; y < ROWS; y += 1) {
+      for (let x = 0; x < COLS; x += 1) {
+        if ((x === enemy.x && y === enemy.y) || isBlocked(battle, x, y, enemy.id)) continue;
+        const path = findPath(battle, enemy, x, y, enemy.move);
+        if (!path?.length) continue;
+        const rangeDistance = distance({ x, y }, target);
+        let score = 0;
+        if (keepDistance) {
+          // 远程单位：太近要罚，离得远无所谓，但要能打得到
+          if (rangeDistance < desired) score -= (desired - rangeDistance) * 14;
+          if (hasClearShot(battle, { x, y }, target)) score += 22;
+          else score += 18;
+        } else {
+          // 近战单位：理想是刚好贴在攻击距离上
+          score -= Math.abs(rangeDistance - desired) * 12;
+        }
+        // 走得太远有代价：与到目标的理想距离相比，多走的步数才罚
+        const direct = distance(enemy, target);
+        if (path.length > direct) score += (path.length - direct) * 2;
+        // 侧翼绕行奖励：避免正面直线接近
+        if (path.length > direct) score -= profile.prefersFlank * (path.length - direct) * 4;
+        // 掩体价值：能挡住远程射线时加分，谨慎的敌人更看重
+        if (isCovered(battle, x, y, target)) score += profile.aggression < 0.5 ? 14 : 4;
+        candidates.push({ x, y, path, score });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score || a.path.length - b.path.length);
+    return candidates[0] || null;
+  }
+
+  // 敌人是否值得在低血量时选择防守
+  function shouldGuard(battle, enemy) {
+    const profile = enemyProfile(enemy);
+    if (!profile.guardsWhenLow) return false;
+    if (enemy.guarding) return false;
+    const ratio = enemy.hp / enemy.maxHp;
+    if (ratio > 0.5) return false;
+    // 附近有敌人且自己处于劣势时更倾向自保
+    const pressure = livingUnits(battle, "hero")
+      .filter((hero) => distance(enemy, hero) <= 2).length;
+    return Math.random() < profile.guardsWhenLow * (1 + pressure * 0.3);
+  }
+
   function runEnemyTurn(gameOrBattle, enemy) {
     const battle = gameOrBattle.battle || gameOrBattle;
     const recordPresentation = (type) => {
@@ -1055,12 +1247,21 @@
       return;
     }
     let actions = enemy.ap;
+    let guardedThisTurn = false;
     while (actions > 0 && enemy.alive && !battle.result) {
       const targets = livingUnits(battle, "hero");
       if (!targets.length) { battle.result = "defeat"; break; }
-      const attackTarget = targets
-        .sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)
-        .find((hero) => !!attackLine(battle, enemy, hero, battle.gameLoadouts || {}));
+      // 低血量时按概率选择防守而非进攻
+      if (!guardedThisTurn && shouldGuard(battle, enemy)) {
+        guardedThisTurn = true;
+        enemy.guarding = true;
+        pushLog(battle, `${enemy.name}收势护身，等待时机。`);
+        recordPresentation("wait");
+        actions -= 1;
+        continue;
+      }
+      const decision = chooseEnemyTarget(battle, enemy, targets);
+      const attackTarget = decision?.canHit ? decision.hero : null;
       if (attackTarget) {
         applyDamage(battle, enemy, attackTarget, enemy.power);
         recordPresentation("attack");
@@ -1070,18 +1271,10 @@
         recordPresentation("wait");
         break;
       } else {
-        const target = targets.sort((a, b) => distance(enemy, a) - distance(enemy, b) || a.hp - b.hp)[0];
-        const candidates = [];
-        for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
-          const path = findPath(battle, enemy, x, y, enemy.move);
-          if (!path?.length) continue;
-          const rangeDistance = distance({ x, y }, target);
-          const desiredDistance = enemy.weaponId === "crossbow" ? 3 : enemy.range;
-          candidates.push({ x, y, path, score: Math.max(0, rangeDistance - desiredDistance) * 10 + path.length });
-        }
-        candidates.sort((a, b) => a.score - b.score || a.path.length - b.path.length);
-        const destination = candidates[0];
+        const target = decision?.hero || targets[0];
+        const destination = chooseEnemyDestination(battle, enemy, target);
         if (destination) {
+          // 一次走完整条路径，避免逐格磨蹭
           const step = destination.path[destination.path.length - 1];
           enemy.x = step.x;
           enemy.y = step.y;
@@ -1100,40 +1293,58 @@
 
   function runBossTurn(gameOrBattle, boss) {
     const battle = gameOrBattle.battle || gameOrBattle;
+    const recordPresentation = (type) => {
+      if (gameOrBattle.battle) {
+        gameOrBattle.presentationEvents ||= [];
+        gameOrBattle.presentationEvents.push({ type, unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
+      }
+    };
+    // 阶段转换：气血过半后进入狂化，速度提升且招式更凶
+    // 玩具量表下气血只有 2 点，因此用「已受伤」作为过半判据
+    const enraged = boss.maxHp > 0 && (boss.hp * 2 < boss.maxHp || boss.hp < boss.maxHp);
+    if (enraged && !boss.enraged) {
+      boss.enraged = true;
+      boss.speed += 2;
+      boss.power += 3;
+      pushLog(battle, `${boss.name}铁面裂开，气势暴涨！`);
+      recordPresentation("wait");
+      return;
+    }
     if (boss.warning) {
       const victims = livingUnits(battle, "hero").filter((hero) => boss.warning.cells.includes(positionKey(hero.x, hero.y)));
       victims.forEach((hero) => applyDamage(battle, boss, hero, boss.power));
       if (!victims.length) pushLog(battle, `${boss.name}的重击落空。`);
       else pushLog(battle, `${boss.name}震击预警区域。`);
       boss.warning = null;
-      boss.recovery = 1;
-      if (gameOrBattle.battle) {
-        gameOrBattle.presentationEvents ||= [];
-        gameOrBattle.presentationEvents.push({ type: "attack", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
-      }
+      boss.recovery = boss.enraged ? 0 : 1;
+      recordPresentation("attack");
       return;
     }
     if (boss.recovery > 0) {
       boss.recovery -= 1;
       pushLog(battle, `${boss.name}正在收势，露出破绽。`);
-      if (gameOrBattle.battle) {
-        gameOrBattle.presentationEvents ||= [];
-        gameOrBattle.presentationEvents.push({ type: "wait", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
-      }
+      recordPresentation("wait");
       return;
     }
-    const target = nearestHero(battle, boss);
+    const decision = chooseEnemyTarget(battle, boss, livingUnits(battle, "hero"));
+    const target = decision?.hero;
     if (!target) return;
-    const cells = [
-      [target.x, target.y], [target.x + 1, target.y], [target.x - 1, target.y],
-      [target.x, target.y + 1], [target.x, target.y - 1],
-    ].filter(([x, y]) => inBounds(x, y) && !battle.terrain.includes(positionKey(x, y)));
-    boss.warning = { cells: cells.map(([x, y]) => positionKey(x, y)), target: target.id, round: battle.round };
-    pushLog(battle, `${boss.name}蓄力重震！红色预警格将在其下次行动时受击。`);
-    if (gameOrBattle.battle) {
-      gameOrBattle.presentationEvents ||= [];
-      gameOrBattle.presentationEvents.push({ type: "warning", unitId: boss.id, state: JSON.parse(JSON.stringify(battle)) });
+    // 狂暴期改用大范围重震，覆盖更大的区域
+    const spread = boss.enraged ? 2 : 1;
+    const cells = [];
+    for (let dy = -spread; dy <= spread; dy += 1) {
+      for (let dx = -spread; dx <= spread; dx += 1) {
+        if (Math.abs(dx) + Math.abs(dy) > spread) continue;
+        const x = target.x + dx;
+        const y = target.y + dy;
+        if (inBounds(x, y) && !battle.terrain.includes(positionKey(x, y))) cells.push([x, y]);
+      }
     }
+    boss.warning = { cells: cells.map(([x, y]) => positionKey(x, y)), target: target.id, round: battle.round, spread };
+    pushLog(battle, boss.enraged
+      ? `${boss.name}狂震八方！大片区域将在其下次行动时受击。`
+      : `${boss.name}蓄力重震！红色预警格将在其下次行动时受击。`);
+    recordPresentation("warning");
   }
 
   function getReachableCells(battle, unit, maxMove) {
@@ -1204,6 +1415,7 @@
 
   return {
     COLS, ROWS, HEROES: PLAYABLE_HEROES, WEAPONS, ACCESSORIES, SKILLS, ENEMIES, MAPS, COMBAT_TALENTS,
+    ENCOUNTER_ORDER,
     createGame, startEncounter, sanitizeLoadout, heroData, speedForHero, actionPointsForSpeed,
     skillRangeFor,
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,

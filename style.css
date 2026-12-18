@@ -250,6 +250,71 @@ select {
 .toast { position: fixed; right: 20px; bottom: 18px; z-index: 10; max-width: 320px; padding: 9px 12px; border: 1px solid #96784a; background: #28271f; color: var(--text); box-shadow: 3px 3px #0d100f; font-size: 11px; }
 .footnote { padding-top: 8px; color: #727b71; font-size: 9px; text-align: right; }
 
+/* —— 战斗特效 —— */
+.battle-wrap { position: relative; }
+.battle-wrap.board-shake { z-index: 3; }
+
+.unit.hit-flash { animation: hit-flash 300ms steps(4, end); }
+@keyframes hit-flash {
+  0% { filter: brightness(2.4) saturate(0.2); }
+  50% { filter: brightness(1.4) saturate(0.6); }
+  100% { filter: none; }
+}
+.unit.critical-flash { animation: critical-flash 380ms steps(5, end); }
+@keyframes critical-flash {
+  0% { filter: brightness(3) saturate(0); }
+  40% { filter: brightness(1.6) saturate(1.4); }
+  100% { filter: none; }
+}
+.unit.guard-glow { animation: guard-glow 420ms steps(5, end); }
+@keyframes guard-glow {
+  0% { box-shadow: 2px 3px #202721, 0 0 0 3px #cfe3ff; }
+  100% { box-shadow: 2px 3px #202721; }
+}
+
+.damage-pop {
+  position: fixed; z-index: 30; transform: translate(-50%, -50%);
+  font: 700 20px/1 "Microsoft YaHei", sans-serif; color: #ffd9a8;
+  text-shadow: 2px 2px #2a120c, -1px -1px #2a120c, 0 0 8px #ff9a4d;
+  pointer-events: none; animation: damage-float 900ms ease-out forwards;
+}
+.damage-pop.damage-heavy { font-size: 26px; color: #ffb0a0; text-shadow: 2px 2px #2a120c, 0 0 12px #ff5a3d; }
+.damage-pop.damage-blocked { font-size: 17px; color: #bcd8ff; text-shadow: 2px 2px #10202f, 0 0 8px #6fb0ff; }
+.damage-pop.damage-gain { color: #b6e8a8; text-shadow: 2px 2px #10240f, 0 0 8px #7fd06a; }
+@keyframes damage-float {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(.6); }
+  22% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); }
+  60% { opacity: 1; transform: translate(-50%, -90%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -140%) scale(.9); }
+}
+
+.impact-fx {
+  position: fixed; z-index: 29; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+  border: 2px solid #ffd9a8; border-radius: 50%; pointer-events: none;
+  animation: impact-burst 500ms ease-out forwards;
+}
+.impact-fx.impact-heavy { border-color: #ff8a5c; border-width: 3px; }
+.impact-fx.impact-critical { border-color: #fff0b0; border-width: 3px; box-shadow: 0 0 14px #ffcf5c; }
+.impact-fx.impact-blocked { border-color: #9fc8ff; border-radius: 2px; }
+@keyframes impact-burst {
+  0% { opacity: 1; transform: scale(.4); }
+  100% { opacity: 0; transform: scale(5.5); }
+}
+
+.trait-badge {
+  display: inline-flex; gap: 3px; align-items: center; margin-left: 5px;
+  padding: 1px 5px; border: 1px solid #6d795e; background: #2c3527;
+  color: #c9d6b4; font-size: 9px;
+}
+.unit-effect.enrage { border-color: #e8654a; background: #5a241c; color: #ffd0bc; }
+.top-meta .icon-button { min-width: 26px; min-height: 24px; padding: 2px 7px; font-size: 11px; }
+.top-meta .icon-button.muted { color: var(--muted); border-color: var(--line); }
+.enraged-unit { border-color: #e8654a !important; box-shadow: 0 0 0 2px #e8654a50, 2px 3px #202721; }
+.boss.enraged-unit { animation: enrage-pulse 1.4s steps(4, end) infinite; }
+@keyframes enrage-pulse {
+  50% { box-shadow: 0 0 0 3px #e8654a80, 3px 4px #202721; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

@@ -53,10 +53,41 @@ const uiChecks = [
   ["战斗天赋选择器", "data-combat-talent"],
   ["招式按钮渲染", "loadout.skills.map"],
   ["招式图标表", "SKILL_ICONS"],
+  ["音效开关", "toggle-sound"],
+  ["音效调用", "JianghuAudio"],
+  ["特效调用", "JianghuFX"],
+  ["关卡流程显示", "ENCOUNTER_ORDER"],
 ];
 for (const [label, needle] of uiChecks) {
   console.log(`  ${label.padEnd(16)} ${appSrc.includes(needle) ? "✅ 已接线" : "❌ 缺失"}`);
 }
+
+console.log("\n=== 表现层模块 ===");
+const audioSrc = fs.readFileSync(require.resolve("../audio.js"), "utf8");
+const fxSrc = fs.readFileSync(require.resolve("../fx.js"), "utf8");
+const sfxNames = ["move", "slash", "heavy", "skill", "hit", "critical", "guard", "pickup", "defeat", "warning", "enrage", "victory"];
+const missingSfx = sfxNames.filter((name) => !new RegExp(`${name}\\(\\)`).test(audioSrc));
+console.log(`  音效数量          ${missingSfx.length === 0 ? "✅ 12 种齐全" : `❌ 缺少 ${missingSfx.join(", ")}`}`);
+for (const name of ["shake", "damageNumber", "flash", "impact", "gainText"]) {
+  console.log(`  特效 ${name.padEnd(13)} ${fxSrc.includes(`${name}(`) ? "✅" : "❌"}`);
+}
+
+console.log("\n=== 关卡流程 ===");
+console.log(`  关卡顺序          ${E.ENCOUNTER_ORDER.join(" → ")}`);
+Object.entries(E.MAPS).forEach(([key, map]) => {
+  const inFlow = E.ENCOUNTER_ORDER.includes(key);
+  console.log(`  ${key.padEnd(10)} ${map.title.padEnd(6)} 敌人 ${map.enemies.length} 个  ${inFlow ? "✅ 在流程中" : "⚠️ 未列入流程"}`);
+});
+
+console.log("\n=== 敌方 AI ===");
+const aiProfiles = Object.entries(E.ENEMIES).map(([id, data]) => `${id}(${data.ai ? "有性格" : "无配置"})`);
+console.log(`  敌人性格配置      ${aiProfiles.join(", ")}`);
+console.log(`  目标选择函数      ${src.includes("chooseEnemyTarget") ? "✅" : "❌"}`);
+console.log(`  走位评分函数      ${src.includes("chooseEnemyDestination") ? "✅" : "❌"}`);
+console.log(`  掩体判定          ${src.includes("isCovered") ? "✅" : "❌"}`);
+console.log(`  射线判定          ${src.includes("hasClearShot") ? "✅" : "❌"}`);
+console.log(`  残血防守          ${src.includes("shouldGuard") ? "✅" : "❌"}`);
+console.log(`  寨主阶段转换      ${src.includes("enraged") ? "✅" : "❌"}`);
 
 console.log("\n=== 死代码检查 ===");
 for (const fn of ["targetDamage", "pickupOrAction", "accuracyPreview"]) {
