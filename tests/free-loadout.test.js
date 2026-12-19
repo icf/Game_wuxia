@@ -1,14 +1,30 @@
 "use strict";
-// 不绑定设计的验证：英雄、兵器、武学三者自由搭配，但不适配要明确告知
+// 整备自由度测试：兵器、饰品、天赋可自由选择；牌库固定不可选。
 const test = require("node:test");
-const assert = require("node:assert/strict");
-const E = require("../engine.js");
+const assert = require("node:assert");
+const path = require("node:path");
+const E = require(path.join(__dirname, "..", "engine.js"));
 
-test("every hero can equip every weapon", () => {
-  const weaponIds = Object.keys(E.WEAPONS);
-  E.HEROES.forEach((hero) => {
-    weaponIds.forEach((weaponId) => {
-      const game = E.createGame();
+function setup(encounter = "skirmish") {
+  const game = E.createGame();
+  E.startEncounter(game, encounter);
+  return game;
+}
+
+function stage(game, heroId, ap = 3) {
+  const battle = game.battle;
+  const unit = E.unitById(battle, heroId);
+  unit.ap = ap;
+  battle.order = [heroId, ...battle.order.filter((id) => id !== heroId)];
+  battle.turnIndex = 0;
+  battle.activeId = heroId;
+  return unit;
+}
+
+test("any hero can equip any weapon", () => {
+  const game = setup();
+  Object.keys(E.WEAPONS).forEach((weaponId) => {
+    E.HEROES.forEach((hero) => {
       E.sanitizeLoadout(game, hero.id, { weapon: weaponId });
       assert.equal(game.loadouts[hero.id].weapon, weaponId,
         `${hero.name} 应能装备 ${E.WEAPONS[weaponId].name}`);
@@ -16,84 +32,81 @@ test("every hero can equip every weapon", () => {
   });
 });
 
-test("every skill can be equipped on every hero", () => {
-  const skillIds = Object.keys(E.SKILLS);
-  E.HEROES.forEach((hero) => {
-    skillIds.forEach((skillId) => {
-      const game = E.createGame();
-      E.sanitizeLoadout(game, hero.id, { skills: [skillId] });
-      assert.ok(game.loadouts[hero.id].skills.includes(skillId),
-        `${hero.name} 应能装备 ${E.SKILLS[skillId].name}`);
+test("any hero can equip any accessory", () => {
+  const game = setup();
+  Object.keys(E.ACCESSORIES).forEach((accessoryId) => {
+    E.HEROES.forEach((hero) => {
+      E.sanitizeLoadout(game, hero.id, { accessory: accessoryId });
+      assert.equal(game.loadouts[hero.id].accessory, accessoryId);
     });
   });
 });
 
-test("the skill cap of four still applies", () => {
-  const game = E.createGame();
-  const skillIds = Object.keys(E.SKILLS).slice(0, 6);
-  E.sanitizeLoadout(game, "qin", { skills: skillIds });
-  assert.equal(game.loadouts.qin.skills.length, 4, "最多装备 4 招");
+test("both base cards fit every weapon", () => {
+  Object.keys(E.WEAPONS).forEach((weaponId) => {
+    E.BASE_CARDS.forEach((skillId) => {
+      assert.equal(E.skillFitsWeapon(skillId, weaponId), true,
+        `${E.SKILLS[skillId].name} 应当适配 ${E.WEAPONS[weaponId].name}`);
+    });
+  });
 });
 
-test("a mismatched weapon and skill can be equipped but not used", () => {
-  const game = E.createGame();
-  // 断岳是重兵招式，却装在短匕上
-  E.sanitizeLoadout(game, "qin", { weapon: "dagger", skills: ["iron_break"] });
-  assert.equal(game.loadouts.qin.weapon, "dagger");
-  assert.ok(game.loadouts.qin.skills.includes("iron_break"), "应该允许装备");
-  // 但适配性判断要说不合
-  assert.equal(E.skillFitsWeapon("iron_break", "dagger"), false);
-  assert.ok(E.skillFitReason("iron_break", "dagger").includes("不合"), "应说明不合");
+test("a base card never reports a fit problem", () => {
+  Object.keys(E.WEAPONS).forEach((weaponId) => {
+    E.BASE_CARDS.forEach((skillId) => {
+      assert.equal(E.skillFitReason(skillId, weaponId), "",
+        "基础牌不应有适配问题");
+    });
+  });
 });
 
-test("a matching weapon and skill can be used", () => {
-  const game = E.createGame();
-  E.sanitizeLoadout(game, "qin", { weapon: "greatblade", skills: ["iron_break"] });
-  assert.equal(E.skillFitsWeapon("iron_break", "greatblade"), true);
-  assert.equal(E.skillFitReason("iron_break", "greatblade"), "", "合手时不应有原因");
+test("a hero can equip every talent they own", () => {
+  const game = setup();
+  E.HEROES.forEach((hero) => {
+    hero.talents.forEach((talent) => {
+      E.sanitizeLoadout(game, hero.id, { talents: [talent.id] });
+      assert.ok(game.loadouts[hero.id].talents.includes(talent.id),
+        `${hero.name} 应能装备天赋「${talent.name}」`);
+    });
+  });
 });
 
-test("the blocked reason names the skill and the mismatch", () => {
-  const game = E.createGame();
-  E.sanitizeLoadout(game, "qin", { weapon: "dagger", skills: ["iron_break"] });
-  E.startEncounter(game, "skirmish");
+test("the deck does not depend on the loadout", () => {
+  const game = setup();
   const qin = E.unitById(game.battle, "qin");
-  const reason = E.skillBlockedReason(game, qin, "iron_break");
-  assert.ok(reason.includes("断岳"), `应指明招式，实际: ${reason}`);
-  assert.ok(reason.includes("不合"), `应说明不合手，实际: ${reason}`);
-  assert.ok(reason.includes("短匕"), `应指明当前兵器，实际: ${reason}`);
+  const deckBefore = [...qin.deck, ...qin.hand].map((card) => card.skillId).sort().join(",");
+
+  // 换兵器、换天赋都不应影响牌库
+  E.sanitizeLoadout(game, "qin", { weapon: "greatblade", talents: ["opening"] });
+  E.startEncounter(game, "skirmish");
+  const fresh = E.unitById(game.battle, "qin");
+  const deckAfter = [...fresh.deck, ...fresh.hand].map((card) => card.skillId).sort().join(",");
+  assert.equal(deckAfter, deckBefore, "牌库不受整备影响");
 });
 
-test("getSkillOptions returns every skill with a fit flag", () => {
-  const game = E.createGame();
-  E.sanitizeLoadout(game, "qin", { weapon: "greatblade" });
-  const options = E.getSkillOptions(game, "qin");
-  assert.equal(options.length, Object.keys(E.SKILLS).length, "应返回全部武学");
-  const ironBreak = options.find((o) => o.id === "iron_break");
-  assert.equal(ironBreak.fits, true, "重刀配断岳应合手");
-  const lunge = options.find((o) => o.id === "lunge");
-  assert.equal(lunge.fits, false, "重刀配追风刺应不合");
-  assert.ok(lunge.fitReason.includes("不合"), "不合项应给出原因");
+test("the interface lists every weapon", () => {
+  const appSource = require("node:fs").readFileSync(
+    path.join(__dirname, "..", "app.js"), "utf8");
+  assert.ok(appSource.includes("Object.entries(E.WEAPONS)"),
+    "整备页应列出全部兵器");
 });
 
-test("the interface lists all weapons and flags mismatched skills", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
-  // 兵器下拉不再用 hero.weapons，而是全部兵器
-  assert.ok(appSrc.includes("Object.entries(E.WEAPONS)"), "兵器应列出全部选项");
-  assert.ok(!appSrc.includes("hero.weapons.map"), "不应再受英雄武器列表限制");
-  // 招式列表不再用 getSkillOptions 的过滤结果
-  assert.ok(appSrc.includes("Object.entries(E.SKILLS)"), "招式应列出全部选项");
-  // 不合手的招式要有视觉标记
-  assert.ok(appSrc.includes("mismatch"), "不合手招式应有样式标记");
-  assert.ok(appSrc.includes("fit-warning"), "应有警告提示块");
+test("the setup screen explains the fixed deck instead of offering a picker", () => {
+  const appSource = require("node:fs").readFileSync(
+    path.join(__dirname, "..", "app.js"), "utf8");
+  assert.ok(appSource.includes("deckInfo"), "整备页应展示牌库说明");
+  assert.ok(!appSource.includes("data-skill-hero"),
+    "整备页不应再有武学选择器");
 });
 
-test("the stylesheet has styles for mismatched skills and fit warnings", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const css = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
-  assert.ok(css.includes(".skill-chip.mismatch"), "缺少不合手样式");
-  assert.ok(css.includes(".fit-warning"), "缺少警告块样式");
+test("a base card can be played regardless of the equipped weapon", () => {
+  const game = setup();
+  Object.keys(E.WEAPONS).forEach((weaponId) => {
+    E.sanitizeLoadout(game, "qin", { weapon: weaponId });
+    E.startEncounter(game, "skirmish");
+    const qin = stage(game, "qin", 3);
+    const target = qin.hand.find((card) => card.skillId === "brace");
+    const result = E.playBuffCard(game, "brace", target.uid);
+    assert.equal(result.ok, true, `装备 ${E.WEAPONS[weaponId].name} 时应能打出防御`);
+  });
 });

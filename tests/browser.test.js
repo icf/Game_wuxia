@@ -173,7 +173,8 @@ test("整备页渲染出四关流程与音效开关", { skip: !edgeAvailable && 
     const probe = `
       var checks = [];
       function has(selector) { return !!document.querySelector(selector); }
-      checks.push(has("[data-skill-hero]") ? "OK-skill-picker" : "FAIL-skill-picker");
+      checks.push(has(".deck-info") ? "OK-deck-info" : "FAIL-deck-info");
+      checks.push(has(".deck-card") ? "OK-deck-card" : "FAIL-deck-card");
       checks.push(has("[data-weapon-hero]") ? "OK-weapon-picker" : "FAIL-weapon-picker");
       checks.push(has("#toggle-sound") ? "OK-sound-toggle" : "FAIL-sound-toggle");
       var status = document.querySelector(".combat-status");
@@ -241,9 +242,32 @@ test("战斗页渲染出招式按钮与棋盘", { skip: !edgeAvailable && "本�
       var cards = document.querySelectorAll(".hand-row .skill-card");
       checks.push(cards.length > 0 ? "OK-skill-button" : "FAIL-skill-button");
       checks.push(document.querySelector(".card-row .basic-card") ? "OK-basic-card" : "FAIL-basic-card");
+      // 打出防御牌后应出现护盾状态
+      var braceCard = null;
+      var cards2 = document.querySelectorAll(".hand-row .skill-card");
+      for (var ci = 0; ci < cards2.length; ci++) {
+        if ((cards2[ci].getAttribute("data-action") || "").indexOf("brace") >= 0) { braceCard = cards2[ci]; break; }
+      }
       checks.push(document.querySelector(".deck-line") ? "OK-deck-line" : "FAIL-deck-line");
       checks.push(document.querySelector(".battle-board") ? "OK-board" : "FAIL-board");
       checks.push(document.querySelectorAll(".tile").length === 80 ? "OK-tile-count" : "FAIL-tile-count");
+      // 打出防御牌，验证护盾状态出现
+      var braceCard = null;
+      var cards2 = document.querySelectorAll(".hand-row .skill-card");
+      for (var ci = 0; ci < cards2.length; ci++) {
+        if ((cards2[ci].getAttribute("data-action") || "").indexOf("brace") >= 0) { braceCard = cards2[ci]; break; }
+      }
+      if (braceCard) {
+        var br = braceCard.getBoundingClientRect();
+        braceCard.dispatchEvent(new MouseEvent("click", {bubbles:true, cancelable:true, clientX:br.left+2, clientY:br.top+2}));
+        setTimeout(function () {
+          checks.push(document.querySelector(".unit-effect.shield") ? "OK-shield-badge" : "FAIL-shield-badge");
+          checks.push(document.body.textContent.indexOf("护盾") >= 0 ? "OK-shield-text" : "FAIL-shield-text");
+          fetch("http://127.0.0.1:${PORT + 1}/result", { method: "POST", body: checks.join(" ") });
+        }, 600);
+        return;
+      }
+      checks.push("FAIL-shield-badge");
       fetch("http://127.0.0.1:${PORT + 1}/result", { method: "POST", body: checks.join(" ") });
     `;
     // 先点击开始战斗，再探测
@@ -286,6 +310,8 @@ test("战斗页渲染出招式按钮与棋盘", { skip: !edgeAvailable && "本�
     assert.ok(probeResult.includes("OK-skill-panel"), "应渲染手牌区");
     assert.ok(probeResult.includes("OK-basic-card"), "应渲染基础牌区");
     assert.ok(probeResult.includes("OK-deck-line"), "应显示牌库与弃牌堆数量");
+    assert.ok(probeResult.includes("OK-shield-badge"), "打出防御后应显示护盾标识");
+    assert.ok(probeResult.includes("OK-shield-text"), "应显示护盾数值");
     assert.ok(probeResult.includes("OK-tile-count"), "棋盘应为 80 格");
   } finally {
     server.close();

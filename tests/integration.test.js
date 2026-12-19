@@ -1,124 +1,125 @@
 "use strict";
-// 端到端集成测试：模拟完整玩家流程（整备 → 战斗 → 释放招式）
+// 端到端流程测试：整备 → 战斗 → 出牌 → 舍弃 → 胜利。
 const test = require("node:test");
-const assert = require("node:assert/strict");
-const E = require("../engine.js");
+const assert = require("node:assert");
+const path = require("node:path");
+const E = require(path.join(__dirname, "..", "engine.js"));
 
-test("a full battle loop lets a hero equip a weapon and land a skill", () => {
-  const game = E.createGame();
-
-  // —— 整备阶段 ——
-  E.sanitizeLoadout(game, "qin", { weapon: "greatblade" });
-  assert.equal(game.loadouts.qin.weapon, "greatblade");
-  // 换兵器后招式自动适配为重刀系
-  const qinSkills = game.loadouts.qin.skills;
-  assert.ok(qinSkills.includes("iron_break"), "重刀应自动适配断岳");
-  assert.ok(qinSkills.includes("heavy_throw"), "重刀应自动适配掷铁");
-  assert.ok(!qinSkills.includes("lunge"), "重刀不应保留剑系招式");
-
-  E.sanitizeLoadout(game, "qin", { talents: ["quake"] });
-  assert.deepEqual(game.loadouts.qin.talents, ["quake"]);
-
-  // —— 战斗阶段 ——
-  E.startEncounter(game, "skirmish");
+function stage(game, heroId, ap = 3, pos = null) {
   const battle = game.battle;
-  const qin = E.unitById(battle, "qin");
-  const bruiser = E.unitById(battle, "bruiser-0");
-  qin.x = 3; qin.y = 2; qin.ap = 3;
-  bruiser.x = 4; bruiser.y = 2;
-  battle.order = ["qin", "yue", "bruiser-0", "archer-1"];
+  const unit = E.unitById(battle, heroId);
+  if (pos) { unit.x = pos[0]; unit.y = pos[1]; }
+  unit.ap = ap;
+  battle.order = [heroId, ...battle.order.filter((id) => id !== heroId)];
   battle.turnIndex = 0;
-  battle.activeId = "qin";
+  battle.activeId = heroId;
+  return unit;
+}
 
-  const result = E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(result.ok, true);
-  assert.equal(bruiser.armor, 0, "断岳应破除护甲");
-  assert.equal(qin.ap, 1, "断岳消耗 2 点行动点");
-  assert.ok(battle.stats.skills.iron_break, "应记录招式使用次数");
-});
-
-test("breaking armor happens before the damage lands", () => {
+test("a full battle loop lets a hero equip a weapon and use a card", () => {
   const game = E.createGame();
   E.sanitizeLoadout(game, "qin", { weapon: "greatblade" });
   E.startEncounter(game, "skirmish");
   const battle = game.battle;
-  const qin = E.unitById(battle, "qin");
+  const qin = stage(game, "qin", 3, [7, 2]);
   const bruiser = E.unitById(battle, "bruiser-0");
-  bruiser.armor = 2;
-  qin.x = 3; qin.y = 2; qin.ap = 3;
-  bruiser.x = 4; bruiser.y = 2;
-  battle.order = ["qin", "yue", "bruiser-0", "archer-1"];
-  battle.turnIndex = 0;
-  battle.activeId = "qin";
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
 
-  // 断岳先破甲，护甲归零后重招打满 2 点，目标应被击倒
-  E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(bruiser.armor, 0, "护甲应被震裂");
-  assert.equal(bruiser.alive, false, "破甲后重招应直接击倒目标");
-  assert.ok(battle.deathEvents.some((event) => event.unitId === bruiser.id));
+  const brace = qin.hand.find((card) => card.skillId === "brace");
+  const played = E.playBuffCard(game, "brace", brace.uid);
+  assert.equal(played.ok, true);
+  assert.equal(qin.shield, 1, "打出防御后应有 1 点护盾");
+
+  const attack = E.performAttack(game, bruiser.id);
+  assert.equal(attack.ok, true, "普通攻击应成功");
+  assert.equal(bruiser.hp, 1, "普通攻击造成 1 点伤害");
 });
 
-test("skills listed in the loadout are exactly the ones offered in battle", () => {
+test("the focus card sets up a stronger attack", () => {
   const game = E.createGame();
-  E.sanitizeLoadout(game, "yue", { weapon: "sword" });
-  E.startEncounter(game, "skirmish");
-  const loadout = game.loadouts.yue;
-  const options = E.getSkillOptions(game, "yue").map((skill) => skill.id);
-  // 整备页展示的招式必须都在引擎可选项中
-  for (const id of loadout.skills) {
-    assert.ok(options.includes(id), `${id} 应是可选项`);
-  }
-  // 每个已装备招式都能被引擎接受
-  const battle = game.battle;
-  const yue = E.unitById(battle, "yue");
-  const bruiser = E.unitById(battle, "bruiser-0");
-  yue.x = 3; yue.y = 2; yue.ap = 3; yue.qi = yue.maxQi;
-  bruiser.x = 4; bruiser.y = 2;
-  battle.order = ["yue", "qin", "bruiser-0", "archer-1"];
-  battle.turnIndex = 0;
-  battle.activeId = "yue";
-  const attackSkill = loadout.skills.find((id) => E.SKILLS[id].type === "attack");
-  if (attackSkill) {
-    const preview = E.previewAttack(game, bruiser.id, attackSkill);
-    assert.ok(preview, `${attackSkill} 应有伤害预览`);
-    assert.ok(preview.range >= 1);
-  }
-});
-
-test("every skill in the engine has a runnable effect", () => {
-  const game = E.createGame();
-  const loadout = game.loadouts.qin;
-  // 逐个检查引擎内每个招式的 effect 都有对应处理分支
-  const source = require("node:fs").readFileSync(require.resolve("../engine.js"), "utf8");
-  for (const [id, skill] of Object.entries(E.SKILLS)) {
-    assert.ok(skill.name, `${id} 缺少名称`);
-    assert.ok(skill.description, `${id} 缺少描述`);
-    assert.ok(typeof skill.cost === "number", `${id} 缺少行动点消耗`);
-    assert.ok(skill.weapons.length, `${id} 缺少适配兵器`);
-    assert.ok(skill.effect, `${id} 缺少效果标记`);
-  }
-  // 关键分支存在
-  for (const effect of ["break", "throw", "lunge", "stagger", "push", "sweep", "guard", "move", "protect", "volley"]) {
-    assert.ok(source.includes(`"${effect}"`), `缺少 ${effect} 效果处理`);
-  }
-});
-
-test("the arena skills can be released against multiple enemies", () => {
-  const game = E.createGame();
-  E.sanitizeLoadout(game, "yue", { weapon: "sword" });
   E.startEncounter(game, "skirmish");
   const battle = game.battle;
-  const yue = E.unitById(battle, "yue");
+  const qin = stage(game, "qin", 3, [7, 2]);
   const bruiser = E.unitById(battle, "bruiser-0");
-  const archer = E.unitById(battle, "archer-1");
-  yue.x = 5; yue.y = 3; yue.ap = 3; yue.qi = yue.maxQi;
-  bruiser.x = 6; bruiser.y = 3;
-  archer.x = 5; archer.y = 4;
-  battle.order = ["yue", "qin", "bruiser-0", "archer-1"];
-  battle.turnIndex = 0;
-  battle.activeId = "yue";
-  const result = E.performAttack(game, bruiser.id, "crescent");
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+
+  const focus = qin.hand.find((card) => card.skillId === "focus_strike");
+  E.playBuffCard(game, "focus_strike", focus.uid);
+  assert.equal(qin.nextAttackBonus, 1);
+
+  E.performAttack(game, bruiser.id);
+  assert.equal(bruiser.hp, 0, "重击加持下应一击打倒 2 血目标");
+  assert.equal(qin.nextAttackBonus, 0, "加成应被消耗");
+});
+
+test("every base card has a runnable effect", () => {
+  E.BASE_CARDS.forEach((skillId) => {
+    const skill = E.SKILLS[skillId];
+    assert.ok(skill, `${skillId} 应当存在`);
+    assert.equal(skill.type, "buff");
+    assert.ok(["shield", "damageBuff"].includes(skill.effect),
+      `${skillId} 的效果应当是 shield 或 damageBuff`);
+    assert.ok(skill.description, `${skillId} 应当有说明文字`);
+  });
+});
+
+test("the battle reaches a result when every enemy is defeated", () => {
+  const game = E.createGame();
+  E.startEncounter(game, "skirmish");
+  const battle = game.battle;
+  E.livingUnits(battle, "enemy").forEach((unit) => { unit.hp = 0; unit.alive = false; });
+  const result = E.endTurn(game);
   assert.equal(result.ok, true);
-  assert.equal(bruiser.hp, 1);
-  assert.equal(archer.hp, 1, "群攻应同时命中另一名敌人");
+  assert.equal(battle.result, "victory");
+  assert.equal(game.phase, "intermission");
+});
+
+test("the hand limit forces a discard at the end of the turn", () => {
+  const game = E.createGame();
+  E.startEncounter(game, "skirmish");
+  const battle = game.battle;
+  const yue = E.unitById(battle, "yue");
+  yue.ap = 0;
+  const result = E.endTurn(game);
+  assert.equal(result.needDiscard, true, "首回合抽牌后手牌超限，应要求舍弃");
+  assert.ok(game.pendingDiscard);
+  assert.equal(battle.activeId, "yue");
+});
+
+test("the whole turn cycle runs without stalling", () => {
+  const game = E.createGame();
+  E.startEncounter(game, "skirmish");
+  const battle = game.battle;
+  let steps = 0;
+  while (!battle.result && steps < 120) {
+    steps += 1;
+    const actor = E.activeUnit(battle);
+    if (!actor) break;
+    if (game.pendingDiscard) {
+      const holder = E.unitById(battle, game.pendingDiscard.unitId);
+      while (holder && E.discardCount(holder) > 0) {
+        E.discardCard(game, holder, holder.hand[holder.hand.length - 1].uid);
+      }
+      E.finishDiscard(game);
+      continue;
+    }
+    if (actor.team !== "hero") continue;
+    // 随机打一张牌
+    const card = actor.hand[0];
+    let acted = false;
+    if (card) {
+      const result = E.playBuffCard(game, card.skillId, card.uid);
+      acted = result.ok;
+    }
+    if (!acted) E.endTurn(game);
+  }
+  assert.ok(battle.result, "战斗应当分出结果");
 });

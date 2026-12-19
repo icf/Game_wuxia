@@ -85,14 +85,15 @@ test("app.js loads without throwing and renders the setup screen", () => {
   assert.ok(typeof sandbox.window !== "undefined");
 });
 
-test("the setup screen exposes weapon, skill and talent controls", () => {
+test("the setup screen exposes weapon, talent and deck controls", () => {
   const { dom } = runApp();
   // app.js 通过 innerHTML 渲染，这里检查渲染函数产出的标记
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   assert.ok(source.includes("data-weapon-hero"), "缺少兵器选择器");
-  assert.ok(source.includes("data-skill-hero"), "缺少招式选择器");
   assert.ok(source.includes("data-talent-hero"), "缺少天赋选择器");
   assert.ok(source.includes("data-accessory-hero"), "缺少饰品选择器");
+  assert.ok(source.includes("deckInfo"), "缺少牌库说明");
+  assert.ok(!source.includes("data-skill-hero"), "不应再有武学选择器");
 });
 
 test("the battle screen exposes a button for every equipped skill", () => {

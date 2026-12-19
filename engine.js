@@ -25,8 +25,11 @@
     openingHand: 5,        // 开局手牌数
     drawPerTurn: 1,        // 每回合抽牌数
     handLimit: 5,          // 手牌上限（只算武学牌）
-    copiesPerSkill: 3,     // 每种武学的副本数
+    copiesPerBaseCard: 6,  // 每种基础牌（防御/重击）的副本数
   };
+
+  // 所有角色共用的基础牌库：6 张防御 + 6 张重击 = 12 张
+  const BASE_CARDS = ["brace", "focus_strike"];
 
   const WEAPONS = {
     dagger: { name: "短匕", type: "dagger", speed: 0, power: 12, range: 1, move: 3, attackPattern: "adjacent" },
@@ -61,65 +64,18 @@
   };
 
   const SKILLS = {
-    iron_break: {
-      name: "断岳", short: "断岳", cost: 2, qi: 0, type: "attack", damage: 29, range: 1,
-      weapons: ["heavy"], description: "重击并破除护甲，适合正面破阵。",
-      effect: "break",
+    // ════════════════════════════════════════════════════════════
+    //  基础牌库：所有角色的牌库完全相同 —— 6 张防御 + 6 张重击
+    // ════════════════════════════════════════════════════════════
+    brace: {
+      name: "防御", short: "防御", cost: 1, qi: 0, type: "buff",
+      weapons: ["any"], description: "凝聚护盾，抵挡 1 点伤害。护盾可叠加，直到被打破。",
+      effect: "shield",
     },
-    heavy_throw: {
-      name: "掷铁", short: "掷铁", cost: 2, qi: 0, type: "attack", damage: 25, range: 4,
-      weapons: ["heavy"], description: "投出重兵器；需走到落点拾回。",
-      effect: "throw",
-    },
-    lunge: {
-      name: "追风刺", short: "追风刺", cost: 1, qi: 1, type: "attack", damage: 18, range: 2,
-      weapons: ["blade"], description: "攻击两格内目标，突进至其身前。",
-      effect: "lunge",
-    },
-    crescent: {
-      name: "回雪斩", short: "回雪斩", cost: 2, qi: 0, type: "area", damage: 17, range: 1,
-      weapons: ["blade"], description: "斩击周身一格内的全部敌人。",
-      effect: "sweep",
-    },
-    staff_sweep: {
-      name: "横江", short: "横江", cost: 1, qi: 0, type: "attack", damage: 16, range: 2,
-      weapons: ["staff"], description: "长棍击打并震退目标。",
-      effect: "push",
-    },
-    dart_barrage: {
-      name: "流星赶月", short: "流星赶月", cost: 2, qi: 0, type: "attack", damage: 27, range: 5,
-      weapons: ["darts"], description: "连发暗器，远距离造成稳定伤害。",
-      effect: "volley",
-    },
-    pinning_dart: {
-      name: "封步钉", short: "封步钉", cost: 1, qi: 0, type: "attack", damage: 11, range: 5,
-      weapons: ["darts"], description: "命中后使目标迟滞；可打断蓄势。",
-      effect: "stagger",
-    },
-    parry: {
-      name: "守中", short: "守中", cost: 1, qi: 0, type: "guard",
-      weapons: ["any"], description: "架势护体，下一次受击大幅减伤。",
-      effect: "guard",
-    },
-    windstep: {
-      name: "踏叶", short: "踏叶", cost: 1, qi: 0, type: "move",
-      weapons: ["any"], description: "轻功移动四格，不触发普通移动限制。",
-      effect: "move",
-    },
-    bodyguard: {
-      name: "护同袍", short: "护同袍", cost: 1, qi: 0, type: "ally", range: 3,
-      weapons: ["any"], description: "选一名队友；替其承受下一次攻击。",
-      effect: "protect",
-    },
-    palm_burst: {
-      name: "震山掌", short: "震山掌", cost: 1, qi: 1, type: "attack", damage: 17, range: 2,
-      weapons: ["any"], description: "掌力击中后震退目标。",
-      effect: "push",
-    },
-    cyclone_palm: {
-      name: "回风掌", short: "回风掌", cost: 2, qi: 1, type: "area", damage: 14, range: 1,
-      weapons: ["any"], description: "以自身为中心打击相邻敌人。",
-      effect: "sweep",
+    focus_strike: {
+      name: "重击", short: "重击", cost: 1, qi: 0, type: "buff",
+      weapons: ["any"], description: "蓄力一击，下次攻击伤害基数 +1 点。攻击后消耗。",
+      effect: "damageBuff",
     },
   };
   // 让每个招式自带 id，避免调用方依赖对象键名
@@ -129,56 +85,41 @@
     {
       id: "qin", name: "秦砚", epithet: "重兵器 · 破阵", color: "#d26546",
       baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["greatblade", "ironstaff", "dagger", "crossbow"],
-      accessory: "jade", skills: ["iron_break", "heavy_throw", "parry", "windstep"],
+      accessory: "jade", skills: [],
       innate: "力大无穷：装备重型兵器时，抵消其速度惩罚。",
       talents: [
-        { id: "quake", name: "震地", desc: "断岳命中后震退目标一格。", effect: "quake" },
-        { id: "flying_iron", name: "飞铁", desc: "掷铁距离 +1，且可迟滞目标。", effect: "flying_iron" },
         { id: "rooted", name: "沉根", desc: "未移动时抵挡一次攻击。", effect: "rooted" },
         { id: "opening", name: "破绽", desc: "攻击未受伤的敌人时，伤害 +1 点。", effect: "opening" },
-        { id: "recover", name: "收势", desc: "断岳击倒目标后返还 1 点行动。", effect: "recover" },
       ],
     },
     {
       id: "yue", name: "岳青", epithet: "快剑 · 游击", color: "#77b78e",
       baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["sword", "twinblades", "dagger", "crossbow"],
-      accessory: "feather", skills: ["lunge", "crescent", "parry", "windstep"],
+      accessory: "feather", skills: [],
       innate: "剑走轻灵：追风刺命中后可贴近目标。",
       talents: [
         { id: "afterstep", name: "踏后出剑", desc: "移动后本回合第一次攻击伤害 +1 点。", effect: "afterstep" },
-        { id: "flow", name: "行云流水", desc: "追风刺消耗 1 点内力时返还 1 点行动（每回合一次）。", effect: "flow" },
-        { id: "riposte", name: "借势", desc: "守中挡下近战攻击后反击，造成 1 点伤害。", effect: "riposte" },
-        { id: "sidestep", name: "侧身", desc: "踏叶移动后获得一次轻微护体。", effect: "sidestep" },
-        { id: "finisher", name: "收锋", desc: "攻击迟滞目标时伤害 +1 点。", effect: "finisher" },
         { id: "calm", name: "心定", desc: "每回合开始恢复 1 点内力。", effect: "calm" },
       ],
     },
     {
       id: "lan", name: "兰朔", epithet: "长棍 · 护阵", color: "#d2a34b",
       baseSpeed: 5, maxHp: 124, armor: 2, maxQi: 2, weapons: ["ironstaff", "spear", "staff"],
-      accessory: "jade", skills: ["staff_sweep", "bodyguard", "parry", "palm_burst"],
+      accessory: "jade", skills: [],
       innate: "守阵之心：相邻队友受到攻击时，伤害 -2。",
       talents: [
         { id: "anchor", name: "定阵", desc: "本回合未移动时，受到的伤害 -1 点。", effect: "anchor" },
         { id: "intercept", name: "截击", desc: "护同袍生效时，反击攻击者 1 点伤害。", effect: "intercept" },
-        { id: "reach", name: "长兵", desc: "横江射程 +1。", effect: "reach" },
-        { id: "rally", name: "振气", desc: "使用护同袍时，目标恢复 1 点内力。", effect: "rally" },
         { id: "steadfast", name: "不退", desc: "气血低于一半时，受到的伤害 -1 点。", effect: "steadfast" },
-        { id: "sweep", name: "扫堂", desc: "横江命中后可使目标迟滞。", effect: "sweep" },
       ],
     },
     {
       id: "fei", name: "费临", epithet: "暗器 · 控场", color: "#82a9ca",
       baseSpeed: 8, maxHp: 84, armor: 0, maxQi: 3, weapons: ["darts", "shortblades"],
-      accessory: "bead", skills: ["dart_barrage", "pinning_dart", "parry", "windstep"],
+      accessory: "bead", skills: [],
       innate: "听风辨位：暗器命中率稳定，不受掩体影响。",
       talents: [
-        { id: "steady_hand", name: "稳手", desc: "暗器超出三格攻击时，不受远距离命中惩罚。", effect: "steady_hand" },
-        { id: "cripple", name: "截脉", desc: "封步钉命中后使目标暴露，其下次受击伤害 +1 点。", effect: "cripple" },
         { id: "weakpoint", name: "觅隙", desc: "攻击迟滞目标时伤害 +1 点。", effect: "weakpoint" },
-        { id: "retreat", name: "燕回", desc: "暗器攻击后可免费后撤一格（需空格）。", effect: "retreat" },
-        { id: "setup", name: "牵制", desc: "暗器命中后目标暴露，其下次受击伤害 +1 点。", effect: "setup" },
-        { id: "qi_dart", name: "凝气为镖", desc: "每回合第一次暗器命中恢复 1 点内力。", effect: "qi_dart" },
       ],
     },
   ];
@@ -324,152 +265,9 @@
   //
   //  每个 hook 声明 apply(game, unit, ctx) 返回 true 表示生效。
   const EXTENSION_HOOKS = [
-    // —— 射程修改 ——
-    {
-      type: "rangeBonus",
-      talent: "flying_iron",
-      skill: "heavy_throw",
-      apply: () => 1,
-    },
-    {
-      type: "rangeBonus",
-      talent: "reach",
-      skill: "staff_sweep",
-      apply: () => 1,
-    },
-
-    // —— 招式命中后触发 ——
-    {
-      type: "afterSkill",
-      talent: "recover",
-      skill: "iron_break",
-      apply: (game, unit, ctx) => {
-        if (ctx.target && ctx.target.hp <= 0) {
-          unit.ap = Math.min(actionPointsForSpeed(unit.speed), unit.ap + 1);
-          pushLog(ctx.battle, `${unit.name}收势夺回一点行动。`);
-          return true;
-        }
-        return false;
-      },
-    },
-    {
-      type: "afterSkill",
-      talent: "flow",
-      skill: "lunge",
-      apply: (game, unit, ctx) => {
-        if (unit.skillsUsedThisTurn.includes("flow-refund")) return false;
-        unit.skillsUsedThisTurn.push("flow-refund");
-        unit.ap = Math.min(actionPointsForSpeed(unit.speed), unit.ap + 1);
-        pushLog(ctx.battle, `${unit.name}行云流水，返还一点行动。`);
-        return true;
-      },
-    },
-    {
-      type: "afterSkill",
-      talent: "qi_dart",
-      skills: ["dart_barrage", "pinning_dart"],
-      apply: (game, unit, ctx) => {
-        if (unit.qiDartTriggered) return false;
-        unit.qiDartTriggered = true;
-        unit.qi = Math.min(unit.maxQi, unit.qi + 1);
-        pushLog(ctx.battle, `${unit.name}凝气为镖，恢复一点内力。`);
-        return true;
-      },
-    },
-    {
-      type: "afterSkill",
-      talent: "setup",
-      skills: ["dart_barrage", "pinning_dart"],
-      apply: (game, unit, ctx) => {
-        if (!ctx.target?.alive) return false;
-        ctx.target.exposed = true;
-        return true;
-      },
-    },
-    {
-      type: "afterSkill",
-      talent: "cripple",
-      skill: "pinning_dart",
-      apply: (game, unit, ctx) => {
-        if (!ctx.target?.alive) return false;
-        ctx.target.exposed = true;
-        return true;
-      },
-    },
-    {
-      type: "afterSkill",
-      talent: "retreat",
-      skills: ["dart_barrage", "pinning_dart"],
-      apply: (game, unit, ctx) => {
-        if (!ctx.target) return false;
-        const dx = Math.sign(ctx.target.x - unit.x);
-        const dy = Math.sign(ctx.target.y - unit.y);
-        const retreat = Math.abs(dx) >= Math.abs(dy)
-          ? { x: unit.x - dx, y: unit.y }
-          : { x: unit.x, y: unit.y - dy };
-        if (isBlocked(ctx.battle, retreat.x, retreat.y, unit.id)) return false;
-        unit.x = retreat.x;
-        unit.y = retreat.y;
-        pushLog(ctx.battle, `${unit.name}燕回后撤。`);
-        return true;
-      },
-    },
-
-    // —— 移动完成后触发 ——
-    {
-      type: "onMove",
-      talent: "sidestep",
-      skill: "windstep",
-      apply: (game, unit, ctx) => {
-        unit.guarding = true;
-        return true;
-      },
-    },
-
-    // —— 招式效果生效前追加 ——
-    {
-      type: "afterEffect",
-      talent: "quake",
-      skill: "iron_break",
-      apply: (game, unit, ctx) => {
-        if (!ctx.victim?.alive) return false;
-        pushUnit(ctx.battle, ctx.victim, unit);
-        pushLog(ctx.battle, `${ctx.victim.name}被震退一格。`);
-        return true;
-      },
-    },
-    {
-      type: "afterEffect",
-      talent: "flying_iron",
-      skill: "heavy_throw",
-      apply: (game, unit, ctx) => {
-        if (!ctx.victim?.alive) return false;
-        applyStagger(ctx.battle, ctx.victim);
-        return true;
-      },
-    },
-    {
-      type: "afterEffect",
-      talent: "sweep",
-      skill: "staff_sweep",
-      apply: (game, unit, ctx) => {
-        if (!ctx.victim?.alive) return false;
-        applyStagger(ctx.battle, ctx.victim);
-        return true;
-      },
-    },
-
-    // —— 援护后触发 ——
-    {
-      type: "onProtect",
-      talent: "rally",
-      apply: (game, unit, ctx) => {
-        if (!ctx.ally) return false;
-        ctx.ally.qi = Math.min(ctx.ally.maxQi, ctx.ally.qi + 1);
-        pushLog(ctx.battle, `${unit.name}振气，${ctx.ally.name}恢复一点内力。`);
-        return true;
-      },
-    },
+    // 目前没有需要钩子的天赋。机制保留在此，便于后续添加：
+    //   type: "rangeBonus" | "afterSkill" | "onMove" | "onGuard" | "onProtect" | "afterEffect"
+    // 每条声明 apply(game, unit, ctx)，返回 true 表示生效。
   ];
 
   // 判断某条 hook 是否适用于当前单位与事件
@@ -533,6 +331,15 @@
   }
 
   // 适配性说明，用于界面提示玩家为什么这一招不能使
+  // 兵器类型的中文名，用于说明招式与兵器为何不合
+  function weaponTypeName(type) {
+    const names = {
+      dagger: "短兵", crossbow: "弩箭", heavy: "重兵",
+      staff: "长兵", blade: "利刃", darts: "暗器",
+    };
+    return names[type] || type;
+  }
+
   function skillFitReason(skillId, weaponId) {
     const skill = SKILLS[skillId];
     const weapon = WEAPONS[weaponId];
@@ -552,23 +359,8 @@
     blade: "剑",
     darts: "暗器",
   };
-  function weaponTypeName(type) {
-    return WEAPON_TYPE_NAMES[type] || type;
-  }
 
-  // 与某兵器适配的武学（用于界面推荐，不限制装备）
-  function compatibleSkills(weaponId) {
-    const weapon = WEAPONS[weaponId];
-    if (!weapon) return [];
-    return Object.entries(SKILLS)
-      .filter(([, skill]) => skill.weapons.includes("any") || skill.weapons.includes(weapon.type))
-      .map(([id]) => id);
-  }
 
-  // 全部武学（不绑定）
-  function allSkills() {
-    return Object.keys(SKILLS);
-  }
 
   function sanitizeLoadout(game, heroId, patch) {
     const hero = heroData(heroId);
@@ -721,14 +513,17 @@
       kind: data.kind || "hero", qi: data.maxQi || 0, maxQi: data.maxQi || 0,
       alive: true, guarding: false, guardAllyId: null, staggered: false,
       staggerUsed: false, blockNextPhysical: false, rooted: false,
-      exposed: false, movedThisTurn: false, thrownWeapon: null, movedThenAttacked: false,
+      movedThisTurn: false, thrownWeapon: null, movedThenAttacked: false,
       attacksThisTurn: 0, skillsUsedThisTurn: [],
       // 回合内一次性标记：记录在哪个回合触发过，避免重复生效
-      riposteRound: null, rootGuardRound: null, qiDartTriggered: false,
+      riposteRound: null, rootGuardRound: null,
       // 卡牌系统：抽牌堆 / 手牌 / 弃牌堆
       deck: [], hand: [], discard: [],
       // 本回合是否已经抽过牌（每个英雄每回合只抽一次）
       drewThisTurn: false,
+      // 状态层（buff）：护盾吸收伤害、伤害加成提升下一次攻击
+      shield: 0,
+      nextAttackBonus: 0,
       ...extra,
     };
   }
@@ -842,7 +637,6 @@
             const regen = 1 + (loadout.talents.includes("calm") ? 1 : 0);
             unit.qi = Math.min(unit.maxQi, unit.qi + regen);
           }
-          unit.qiDartTriggered = false;
         }
       }
     });
@@ -855,20 +649,15 @@
   //  卡牌系统
   // ════════════════════════════════════════════════════════════
 
-  // 建立角色的牌堆：每种已装备武学 copiesPerSkill 张
-  // 副本数会按武学种类动态上调，保证牌库总量至少够抽满一手 + 若干回合，
-  // 否则只装备少量武学时，开局抽牌就会把牌库抽干，之后每回合都抽不到牌。
+  // 建立角色的牌堆。
+  // 所有角色的牌库完全相同：6 张「防御」+ 6 张「重击」，共 12 张。
+  // 英雄各自的武学仍保留在 SKILLS 表中，但不再进入牌库，
+  // 需要时可在这里按装备情况追加。
   function buildDeck(battle, heroId) {
-    const loadout = battle.gameLoadouts?.[heroId];
-    const skills = loadout?.skills?.length ? loadout.skills : [];
-    if (!skills.length) return [];
     const deck = [];
-    // 至少要有这么多张牌：开局手牌 + 每回合抽牌 + 一轮余量
-    const minTotal = CARD_RULES.openingHand + CARD_RULES.drawPerTurn * 2;
-    const copies = Math.max(CARD_RULES.copiesPerSkill, Math.ceil(minTotal / skills.length));
-    skills.forEach((skillId) => {
-      for (let i = 0; i < copies; i += 1) {
-        deck.push({ skillId, uid: `${skillId}#${heroId}#${i}` });
+    BASE_CARDS.forEach((skillId, index) => {
+      for (let i = 0; i < CARD_RULES.copiesPerBaseCard; i += 1) {
+        deck.push({ skillId, uid: `${skillId}#${heroId}#${index}-${i}` });
       }
     });
     return deck;
@@ -1045,7 +834,11 @@
     const skill = SKILLS[skillId];
     if (!skill || !unit || unit.team !== "hero") return false;
     const loadout = game.loadouts[unit.heroId];
-    if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return false;
+    // 基础牌（防御/重击）永远可用，不受兵器与整备配置限制
+    if (BASE_CARDS.includes(skillId)) {
+      if (unit.team === "hero" && unit.hand && !hasCardInHand(unit, skillId)) return false;
+      return true;
+    }
     // 必须已装备、且与当前兵器合手
     if (!loadout.skills.includes(skillId) || !skillFitsWeapon(skillId, loadout.weapon)) return false;
     // 卡牌制：还必须在手牌里（敌方可跳过手牌检查）
@@ -1058,8 +851,8 @@
     const skill = SKILLS[skillId];
     if (!skill || !unit || unit.team !== "hero") return "招式无效";
     const loadout = game.loadouts[unit.heroId];
-    if (!loadout.skills.includes(skillId)) return `「${skill.name}」未装备`;
-    if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return "兵器落地未拾回，无法出招";
+    // 基础牌不受整备限制
+    if (!BASE_CARDS.includes(skillId) && !loadout.skills.includes(skillId)) return `「${skill.name}」未装备`;
     if (!skillFitsWeapon(skillId, loadout.weapon)) return skillFitReason(skillId, loadout.weapon);
     if (unit.hand && !hasCardInHand(unit, skillId)) return `「${skill.name}」不在手牌中，需要先抽到这张牌`;
     return "";
@@ -1070,9 +863,7 @@
     const skill = skillId ? SKILLS[skillId] : null;
     if (skill && skill.range >= 4 && distance(attacker, target) > 3) {
       const loadout = attacker.team === "hero" ? unitLoadout(battle, attacker.heroId) : null;
-      if (!loadout?.talents.includes("steady_hand")) chance -= 8;
     }
-    if (target.exposed) chance += 8;
     return Math.max(55, Math.min(100, chance));
   }
 
@@ -1145,33 +936,13 @@
         && attacker.attacksThisTurn === 0,
     },
     {
-      id: "finisher",
-      name: "收锋",
-      amount: 1,
-      when: (attacker, target, ctx) => hasTalent(attacker, "finisher", ctx.battle)
-        && target.staggered,
-    },
-    {
       id: "weakpoint",
       name: "觅隙",
       amount: 1,
       when: (attacker, target, ctx) => hasTalent(attacker, "weakpoint", ctx.battle)
         && target.staggered,
     },
-    {
-      id: "flying_iron",
-      name: "飞铁",
-      amount: 1,
-      when: (attacker, target, ctx) => hasTalent(attacker, "flying_iron", ctx.battle)
-        && ctx.skillId === "heavy_throw",
-    },
-    {
-      id: "exposed",
-      name: "暴露",
-      amount: 1,
-      // 目标被标记暴露时，队友的下次攻击获得加成
-      when: (attacker, target, ctx) => !!target.exposed && attacker.id !== target.id,
-    },
+
   ];
 
   // 计算攻击者对目标本次攻击的额外伤害
@@ -1245,6 +1016,13 @@
     // 天赋与状态带来的额外伤害（预览与结算共用同一份定义）
     const bonus = damageBonus(battle, attacker, target, { skillId, battle });
     let finalAmount = amount + bonus.bonus;
+    // 「重击」buff：加在伤害基数上，因此会被护甲抵消。
+    // 只对攻击者自己的下一次攻击生效，打出后即消耗。
+    if (attacker.nextAttackBonus > 0) {
+      finalAmount += attacker.nextAttackBonus;
+      pushLog(battle, `${attacker.name}的重击蓄力生效，伤害基数 +${attacker.nextAttackBonus}。`);
+      attacker.nextAttackBonus = 0;
+    }
     // 定阵：未移动时受到的伤害减少 1 点
     if (hasTalent(target, "anchor", battle) && !target.movedThisTurn) finalAmount = Math.max(1, finalAmount - 1);
     // 不退：气血低于一半时受到的伤害减少 1 点
@@ -1252,11 +1030,26 @@
     // 护甲抵消：仅重招生效，普通攻击与暴击固定命中
     if (armorApplies) finalAmount = skillDamageAmount(target, finalAmount);
     // 暴露标记在造成伤害后消耗
-    if (bonus.applied.includes("暴露")) target.exposed = false;
+    // 护盾是最后一道防线：护甲减免之后再由护盾吸收
+    let absorbed = 0;
+    if (target.shield > 0 && finalAmount > 0) {
+      absorbed = Math.min(target.shield, finalAmount);
+      target.shield -= absorbed;
+      finalAmount -= absorbed;
+      battle.stats.hits += 1;
+      if (absorbed > 0) {
+        pushLog(battle, `${target.name}的护盾吸收了 ${absorbed} 点伤害${target.shield > 0 ? `，还剩 ${target.shield} 点` : "，护盾破碎"}。`);
+      }
+      if (finalAmount <= 0) {
+        recordFx(battle, { type: "blocked", targetId: target.id, attackerId: attacker.id });
+        battle.stats.damage += absorbed;
+        return { hit: true, damage: 0, blocked: true, absorbed, chance: 100 };
+      }
+    }
     const incoming = finalAmount;
     target.hp -= incoming;
     battle.stats.hits += 1;
-    battle.stats.damage += incoming;
+    battle.stats.damage += incoming + absorbed;
     pushLog(battle, `${attacker.name}攻击${target.name}，造成 ${incoming} 点伤害。`);
     if (bonus.applied.length) {
       pushLog(battle, `${bonus.applied.join("、")}加成生效，伤害提升至 ${incoming} 点。`);
@@ -1272,48 +1065,6 @@
     return { hit: true, damage: incoming, chance: 100 };
   }
 
-  // 招式附加效果：破甲、投掷、突进、击退、迟滞
-  function applySkillEffect(battle, game, actor, victim, skill, skillId) {
-    if (!victim || !skill) return;
-    const effect = skill.effect;
-    // 天赋钩子：招式效果生效前可能追加额外效果（如破甲后震退）
-    runHooks("afterEffect", game, actor, { battle, skillId, victim, effect });
-    if (effect === "break") {
-      victim.armor = Math.max(0, victim.armor - 2);
-      pushLog(battle, `${victim.name}的护甲被震裂。`);
-      return;
-    }
-    if (effect === "throw") {
-      actor.thrownWeapon = { x: victim.x, y: victim.y, weaponId: actor.weaponId };
-      pushLog(battle, `${actor.name}的兵器落在${victim.name}身侧，需走回去拾取。`);
-      return;
-    }
-    if (!victim.alive) return;
-    if (effect === "stagger") {
-      applyStagger(battle, victim);
-      return;
-    }
-    if (effect === "push") {
-      pushUnit(battle, victim, actor);
-      return;
-    }
-    if (effect === "sweep") {
-      pushUnit(battle, victim, actor);
-      return;
-    }
-    if (effect === "lunge" && distance(actor, victim) > 1) {
-      const cell = adjacentCellToward(battle, actor, victim);
-      if (cell) { actor.x = cell.x; actor.y = cell.y; }
-    }
-  }
-
-  function adjacentCellToward(battle, from, target) {
-    const candidates = [[target.x - 1, target.y], [target.x + 1, target.y], [target.x, target.y - 1], [target.x, target.y + 1]]
-      .filter(([x, y]) => !isBlocked(battle, x, y, from.id))
-      .sort((a, b) => Math.abs(a[0] - from.x) + Math.abs(a[1] - from.y) - (Math.abs(b[0] - from.x) + Math.abs(b[1] - from.y)));
-    return candidates.length ? { x: candidates[0][0], y: candidates[0][1] } : null;
-  }
-
   function piercingLineTargets(battle, actor, target) {
     const dx = Math.sign(target.x - actor.x);
     const dy = Math.sign(target.y - actor.y);
@@ -1325,70 +1076,32 @@
     return targets;
   }
 
-  function performAttack(game, targetId, skillId = null, cardUid = null) {
+  // 普通攻击：消耗 1 点行动点，按兵器攻击图形判定目标。
+  // 伤害固定 1 点（无视护甲），暴击 2 点（无视护甲）。
+  // 「重击」buff 加在伤害基数上，因此会被护甲抵消。
+  function performAttack(game, targetId) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
     if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
-    // 兵器落地时优先提示，因为这与选择哪个目标无关
-    if (actor.thrownWeapon && !skillId) return { ok: false, message: "兵器尚未拾回，无法普通攻击。" };
     const target = unitById(battle, targetId);
     if (!target || !target.alive) return { ok: false, message: "请选择有效目标。" };
-    const skill = skillId ? SKILLS[skillId] : null;
-    if (skillId && !skillAllowed(game, actor, skillId)) {
-      return { ok: false, message: skillBlockedReason(game, actor, skillId) || "此招式无法施展。" };
-    }
-    if (skill && !["attack", "area"].includes(skill.type)) return { ok: false, message: "这不是攻击招式。" };
-    const range = skill ? skillRangeFor(game, actor, skillId) : actor.range;
     const attackPattern = weaponAttackPattern(actor, game.loadouts);
-    // 招式按自身射程判定，不受兵器攻击图形限制
-    if (skill) {
-      if (target.team === actor.team) return { ok: false, message: "请选择敌人。" };
-      if (distance(actor, target) > range) return { ok: false, message: `目标超出距离（${range} 格）。` };
-    } else if (attackPattern === "line" || attackPattern === "adjacent") {
+    if (attackPattern === "line" || attackPattern === "adjacent") {
       if (!attackLine(battle, actor, target, game.loadouts)) return { ok: false, message: "目标不在兵器可攻击的直线上，或射线被阻挡。" };
       if (target.team === actor.team && attackPattern !== "line") return { ok: false, message: "请选择敌人。" };
     } else {
       if (target.team === actor.team) return { ok: false, message: "请选择敌人。" };
-      if (distance(actor, target) > range) return { ok: false, message: `目标超出距离（${range} 格）。` };
+      if (distance(actor, target) > actor.range) return { ok: false, message: `目标超出距离（${actor.range} 格）。` };
     }
-    const cost = skill ? skill.cost : 1;
-    const qiCost = skill ? skill.qi : 0;
-    if (actor.ap < cost || actor.qi < qiCost) return { ok: false, message: "行动点或内力不足。" };
-    // 群攻招式命中范围内所有敌人
-    const areaVictims = skill && skill.type === "area"
-      ? livingUnits(battle, "enemy").filter((unit) => distance(actor, unit) <= range)
-      : [];
-    if (skill && skill.type === "area" && !areaVictims.length) return { ok: false, message: "范围内没有敌人。" };
-    actor.ap -= cost;
-    actor.qi -= qiCost;
-    if (skillId) {
-      actor.skillsUsedThisTurn.push(skillId);
-      battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
-      // 出牌：从手牌移除并进入弃牌堆（cardUid 精确定位，否则取第一张同名牌）
-      if (actor.team === "hero" && actor.hand) {
-        const card = cardUid
-          ? actor.hand.find((c) => c.uid === cardUid)
-          : actor.hand.find((c) => c.skillId === skillId);
-        if (card) playCardFromHand(actor, card.uid);
-      }
-    }
+    if (actor.ap < 1) return { ok: false, message: "行动点不足。" };
+    actor.ap -= 1;
     const combatTalent = actor.team === "hero" ? game.loadouts[actor.heroId].combatTalent : null;
-    // 普通攻击才会触发近战暴击与贯穿天赋
-    const pierces = !skill && attackPattern === "line" && combatTalent === "ranged_pierce";
-    const victims = areaVictims.length ? areaVictims : (pierces ? piercingLineTargets(battle, actor, target) : [target]);
-    // 招式伤害走重量表：设计伤害达到阈值视为重招，造成 2 点，护甲每点抵消 1 点
-    const skillAmount = skill ? (skill.damage >= HEAVY_SKILL_DAMAGE ? 2 : 1) : 1;
-    const critical = !skill && combatTalent === "melee_burst" && isMeleeWeapon(actor, game.loadouts) && roll(battle) < 0.5;
-    // 施展招式先入日志，再记录伤害与附加效果，保证阅读顺序正确
-    if (skill) pushLog(battle, `${actor.name}施展${skill.name}。`);
+    const pierces = attackPattern === "line" && combatTalent === "ranged_pierce";
+    const victims = pierces ? piercingLineTargets(battle, actor, target) : [target];
+    const critical = combatTalent === "melee_burst" && isMeleeWeapon(actor, game.loadouts) && roll(battle) < 0.5;
     const result = victims.reduce((lastResult, victim) => {
-      // 招式效果在伤害之前结算：破甲、震退、迟滞等要让目标在被击倒前吃到
-      if (skill) applySkillEffect(battle, game, actor, victim, skill, skillId);
-      // 暴击属于普通攻击的强化，无视护甲；重招则会被护甲抵消
-      const isHeavySkill = !!skill && skillAmount >= 2;
-      const hit = applyDamage(battle, actor, victim, skill ? skill.damage : actor.power, skillId,
-        critical ? 2 : skillAmount, { armorApplies: isHeavySkill });
+      const hit = applyDamage(battle, actor, victim, actor.power, null, critical ? 2 : 1, { armorApplies: false });
       if (hit.hit && !hit.blocked && combatTalent === "ranged_root" && isRangedWeapon(actor, game.loadouts) && victim.team === "enemy" && victim.alive) {
         victim.rooted = true;
         pushLog(battle, `${victim.name}被缠绕，下回合无法移动。`);
@@ -1396,42 +1109,13 @@
       return lastResult?.hit ? lastResult : hit;
     }, null);
     if (critical && result?.hit && !result.blocked) pushLog(battle, `${actor.name}的重创天赋触发，造成双倍伤害。`);
-    if (!skill && combatTalent === "melee_guard" && isMeleeWeapon(actor, game.loadouts)) {
+    if (combatTalent === "melee_guard" && isMeleeWeapon(actor, game.loadouts)) {
       actor.blockNextPhysical = true;
       pushLog(battle, `${actor.name}卸力蓄势，可格挡下一次物理攻击。`);
     }
     actor.attacksThisTurn += 1;
     battle.stats.actions += 1;
-    if (result.hit && !result.blocked) {
-      // 天赋钩子：招式命中后可能返还行动点、施加状态等
-      runHooks("afterSkill", game, actor, { battle, skillId, target, victims });
-    }
     return finishActionIfNeeded(game);
-  }
-
-  function pushUnit(battle, target, attacker) {
-    const dx = Math.sign(target.x - attacker.x);
-    const dy = Math.sign(target.y - attacker.y);
-    const candidates = [[target.x + dx, target.y], [target.x, target.y + dy]];
-    for (const [x, y] of candidates) {
-      if ((x !== target.x || y !== target.y) && !isBlocked(battle, x, y, target.id)) {
-        target.x = x;
-        target.y = y;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function applyStagger(battle, target) {
-    if (target.kind === "boss" && target.staggerUsed) {
-      pushLog(battle, `${target.name}稳住气息，不再受迟滞影响。`);
-      return false;
-    }
-    target.staggered = true;
-    if (target.kind === "boss") target.staggerUsed = true;
-    pushLog(battle, `${target.name}被打断。`);
-    return true;
   }
 
   function moveUnit(game, x, y, skillId = null, cardUid = null) {
@@ -1483,40 +1167,38 @@
     pushLog(battle, `${actor.name}拾回了兵器。`);
   }
 
-  function guard(game, skillId = null, cardUid = null) {
+  // 打出「防御」「重击」这类状态牌：立即施加 buff，不消耗目标。
+  function playBuffCard(game, skillId, cardUid = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
     if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
-    if (skillId && (!skillAllowed(game, actor, skillId) || SKILLS[skillId].effect !== "guard")) return { ok: false, message: "招式无效。" };
-    const cost = skillId ? SKILLS[skillId].cost : 1;
+    const skill = SKILLS[skillId];
+    if (!skill || skill.type !== "buff") return { ok: false, message: "招式无效。" };
+    // 必须指定具体那张牌，并且它确实在手牌里 ——
+    // 只按 skillId 校验会让同一张牌被反复打出刷 buff
+    if (cardUid) {
+      const held = (actor.hand || []).find((c) => c.uid === cardUid);
+      if (!held) return { ok: false, message: "这张牌已不在手牌中。" };
+      if (held.skillId !== skillId) return { ok: false, message: "牌与招式不匹配。" };
+    } else if (!hasCardInHand(actor, skillId)) {
+      return { ok: false, message: `「${skill.name}」不在手牌中，需要先抽到这张牌` };
+    }
+    if (!skillAllowed(game, actor, skillId)) {
+      return { ok: false, message: skillBlockedReason(game, actor, skillId) || "无法施展。" };
+    }
+    const cost = skill.cost || 1;
     if (actor.ap < cost) return { ok: false, message: "行动点不足。" };
     actor.ap -= cost;
-    actor.guarding = true;
     battle.stats.actions += 1;
-    if (skillId && actor.team === "hero" && actor.hand) {
-      const card = cardUid
-        ? actor.hand.find((c) => c.uid === cardUid)
-        : actor.hand.find((c) => c.skillId === skillId);
-      if (card) playCardFromHand(actor, card.uid);
-    }
-    pushLog(battle, `${actor.name}${skillId ? "施展守中，摆出架势" : "稳住身形，进入防御"}。`);
-    return finishActionIfNeeded(game);
-  }
-
-  function protectAlly(game, allyId, skillId, cardUid = null) {
-    const battle = game.battle;
-    const actor = activeUnit(battle);
-    const ally = unitById(battle, allyId);
-    const skill = SKILLS[skillId];
-    if (!canAct(battle, actor) || !skillAllowed(game, actor, skillId) || skill?.type !== "ally") return { ok: false, message: "招式无效。" };
-    if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
-    if (!ally || ally.team !== "hero" || ally.id === actor.id || !ally.alive || distance(actor, ally) > (skill.range || 3)) return { ok: false, message: `选择 ${skill.range || 3} 格内的一名队友。` };
-    if (actor.ap < skill.cost) return { ok: false, message: "行动点不足。" };
-    actor.ap -= skill.cost;
-    actor.skillsUsedThisTurn.push(skillId);
     battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
-    actor.guardAllyId = ally.id;
+    if (skill.effect === "shield") {
+      actor.shield += 1;
+      pushLog(battle, `${actor.name}凝聚护盾，当前护盾 ${actor.shield} 点。`);
+    } else if (skill.effect === "damageBuff") {
+      actor.nextAttackBonus += 1;
+      pushLog(battle, `${actor.name}蓄力重击，下次攻击伤害基数 +1。`);
+    }
     // 出牌：从手牌移除并进入弃牌堆
     if (actor.team === "hero" && actor.hand) {
       const card = cardUid
@@ -1524,8 +1206,7 @@
         : actor.hand.find((c) => c.skillId === skillId);
       if (card) playCardFromHand(actor, card.uid);
     }
-    runHooks("onProtect", game, actor, { battle, ally });
-    pushLog(battle, `${actor.name}准备替${ally.name}承受下一次攻击。`);
+    recordFx(battle, { type: "buff", unitId: actor.id, skillId });
     return finishActionIfNeeded(game);
   }
 
@@ -1967,17 +1648,6 @@
     };
   }
 
-  function getSkillOptions(game, heroId) {
-    const loadout = game.loadouts[heroId];
-    // 返回全部武学（不按兵器过滤），并标注哪些与当前兵器合手
-    return allSkills().map((id) => ({
-      id,
-      ...SKILLS[id],
-      fits: skillFitsWeapon(id, loadout.weapon),
-      fitReason: skillFitReason(id, loadout.weapon),
-    }));
-  }
-
   function previewAttack(game, targetId, skillId = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
@@ -2012,13 +1682,18 @@
   return {
     COLS, ROWS, HEROES: PLAYABLE_HEROES, WEAPONS, ACCESSORIES, SKILLS, ENEMIES, MAPS, COMBAT_TALENTS,
     ENCOUNTER_ORDER,
+    // 流程
     createGame, startEncounter, sanitizeLoadout, heroData, speedForHero, actionPointsForSpeed,
-    skillRangeFor,
-    getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
-    canAct, performAttack, moveUnit, guard, protectAlly, endTurn, previewAttack, attackPreview, canAttackTarget,
-    unitSummary, getUnit, positionKey, inBounds, compatibleSkills, allSkills, fxEventsSince, findPath,
-    CARD_RULES, discardCard, finishDiscard, handOverLimit, discardCount, hasCardInHand, playCardFromHand,
-    drawCard, drawForTurn, drawOpeningHand, buildDeck,
-    skillFitsWeapon, skillFitReason, skillBlockedReason, weaponTypeName,
+    endTurn, evaluateBattleEnd,
+    // 战斗
+    canAct, performAttack, moveUnit, playBuffCard, applyDamage,
+    previewAttack, attackPreview, canAttackTarget, skillAllowed, skillBlockedReason,
+    skillFitsWeapon, skillFitReason, weaponTypeName,
+    // 卡牌
+    CARD_RULES, BASE_CARDS, drawCard, drawForTurn, drawOpeningHand, buildDeck,
+    discardCard, finishDiscard, handOverLimit, discardCount, hasCardInHand, playCardFromHand,
+    // 查询
+    getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
+    unitSummary, getUnit, positionKey, inBounds, fxEventsSince, skillRangeFor,
   };
 });

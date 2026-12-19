@@ -94,9 +94,9 @@ test("the app renders a skill area and reports skill availability", () => {
   assert.ok(appSrc.includes("射程 ${range} 格内暂无敌人"), "应提示射程内没有敌人");
 });
 
-test("clicking a target out of skill range reports the actual distance", () => {
+test("clicking an unreachable target explains that the attack line is blocked", () => {
   const appSrc = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
-  assert.ok(appSrc.includes("超出范围"), "超射程应给出具体提示");
+  assert.ok(appSrc.includes("攻击线"), "不可达目标应给出攻击线被阻挡的提示");
 });
 
 test("clicking a disabled skill button explains why it is unavailable", () => {

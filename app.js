@@ -95,26 +95,21 @@
   }
 
   // 武学不与英雄绑定 —— 任何武学都可装，但不合手时明确标注
-  function skillPicker(hero) {
-    const loadout = game.loadouts[hero.id];
-    const chips = Object.entries(E.SKILLS).map(([id, skill]) => {
-      const on = loadout.skills.includes(id);
-      const full = loadout.skills.length >= 4 && !on;
-      const fits = E.skillFitsWeapon(id, loadout.weapon);
-      const reason = fits ? skill.description : E.skillFitReason(id, loadout.weapon);
-      const label = fits ? skill.short || skill.name : `${skill.short || skill.name} ⚠`;
-      return `<label class="skill-chip ${on ? "on" : ""} ${fits ? "" : "mismatch"}" title="${escapeHtml(reason)}">
-        <input type="checkbox" data-skill-hero="${hero.id}" value="${id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>
-        <i>${escapeHtml(label)}</i><span>${skill.cost}行动${skill.qi ? `·${skill.qi}内力` : ""}</span>
-      </label>`;
+  // 牌库说明：所有角色的牌库完全相同，无需选择
+  function deckInfo(hero) {
+    const cards = E.BASE_CARDS.map((id) => {
+      const skill = E.SKILLS[id];
+      if (!skill) return "";
+      return `<div class="deck-card">
+        <span class="card-glyph">${SKILL_ICONS[id] || "式"}</span>
+        <span class="card-body"><b>${escapeHtml(skill.name)}</b><small>${escapeHtml(skill.description)}</small></span>
+        <span class="deck-count">× ${E.CARD_RULES.copiesPerBaseCard}</span>
+      </div>`;
     }).join("");
-    const mismatched = loadout.skills
-      .filter((id) => !E.skillFitsWeapon(id, loadout.weapon))
-      .map((id) => E.SKILLS[id].name);
-    const warn = mismatched.length
-      ? `<div class="fit-warning">⚠ ${mismatched.map(escapeHtml).join("、")} 与当前兵器不合，战斗中无法施展</div>`
-      : "";
-    return `<div class="skills-row">${chips}</div>${warn}`;
+    return `<div class="deck-info">
+      <div class="deck-cards">${cards}</div>
+      <div class="deck-note">牌库共 ${E.BASE_CARDS.length * E.CARD_RULES.copiesPerBaseCard} 张 · 每人相同 · 开局抽 ${E.CARD_RULES.openingHand} 张，每回合再抽 ${E.CARD_RULES.drawPerTurn} 张，手牌上限 ${E.CARD_RULES.handLimit} 张</div>
+    </div>`;
   }
 
   function talentPicker(hero) {
@@ -154,8 +149,8 @@
         </div>
         <div class="innate">兵器：${escapeHtml(weapon.name)} · 移动 ${weapon.move} 格 · ${weaponRule(weapon)}</div>
         <div class="form-row">${weaponPicker(hero)}${accessoryPicker(hero)}</div>
-        <div class="talent-title">招式（最多 4 招）</div>
-        ${skillPicker(hero)}
+        <div class="talent-title">牌库</div>
+        ${deckInfo(hero)}
         <div class="talent-title">天赋（最多 2 项）</div>
         ${talentPicker(hero)}
         <div class="combat-talent-pick"><div class="talent-title">选择一级天赋</div><div class="combat-talent-grid">
@@ -261,7 +256,9 @@
     // 寨主狂化后有明显的视觉标识
     const enrageClass = unit.enraged ? " enraged-unit" : "";
     const effects = [
-      unit.blockNextPhysical ? { icon: "盾", name: "卸力：格挡下一次物理攻击", kind: "guard" } : null,
+      unit.shield > 0 ? { icon: "护", name: `护盾 ${unit.shield} 点`, kind: "shield" } : null,
+      unit.nextAttackBonus > 0 ? { icon: "锐", name: `重击蓄力：下次攻击伤害 +${unit.nextAttackBonus}`, kind: "focus" } : null,
+      unit.blockNextPhysical ? { icon: "挡", name: "卸力：格挡下一次物理攻击", kind: "guard" } : null,
       unit.rooted ? { icon: "缠", name: "缠绕：本回合无法移动", kind: "root" } : null,
       unit.enraged ? { icon: "狂", name: "狂化：速度与招式提升", kind: "enrage" } : null,
     ].filter(Boolean);
@@ -390,6 +387,8 @@
     const hpPercent = Math.max(0, actor.hp / actor.maxHp * 100);
     const apTotal = E.actionPointsForSpeed(actor.speed);
     const effects = [
+      actor.shield > 0 ? `护盾 ${actor.shield} 点 · 抵挡伤害` : "",
+      actor.nextAttackBonus > 0 ? `重击蓄力 · 下次攻击伤害 +${actor.nextAttackBonus}` : "",
       actor.blockNextPhysical ? "卸力 · 可格挡下一次物理攻击" : "",
       actor.rooted ? "缠绕中 · 本回合无法移动" : "",
     ].filter(Boolean);
@@ -408,16 +407,14 @@
   }
 
   const SKILL_ICONS = {
-    iron_break: "岳", heavy_throw: "掷", lunge: "刺", crescent: "斩", staff_sweep: "棍",
-    dart_barrage: "蝗", pinning_dart: "钉", parry: "守", windstep: "踏", bodyguard: "护",
-    palm_burst: "掌", cyclone_palm: "风",
+    brace: "盾", focus_strike: "锐",
   };
 
   function skillCostLabel(skill) {
     const parts = [`${skill.cost} 行动`];
     if (skill.qi) parts.push(`${skill.qi} 内力`);
-    if (skill.damage) parts.push(`${skill.damage >= 20 ? "重" : "轻"}伤`);
-    if (skill.range) parts.push(`${skill.range} 格`);
+    if (skill.effect === "shield") parts.push("护盾 +1");
+    if (skill.effect === "damageBuff") parts.push("伤害 +1");
     return parts.join(" · ");
   }
 
@@ -674,15 +671,6 @@
       E.sanitizeLoadout(game, select.dataset.accessoryHero, { accessory: select.value });
       render();
     }));
-    document.querySelectorAll("[data-skill-hero]").forEach((input) => input.addEventListener("change", () => {
-      const heroId = input.dataset.skillHero;
-      const loadout = game.loadouts[heroId];
-      const next = input.checked
-        ? [...loadout.skills, input.value].slice(0, 4)
-        : loadout.skills.filter((id) => id !== input.value);
-      E.sanitizeLoadout(game, heroId, { skills: next });
-      render();
-    }));
     document.querySelectorAll("[data-talent-hero]").forEach((input) => input.addEventListener("change", () => {
       const heroId = input.dataset.talentHero;
       const loadout = game.loadouts[heroId];
@@ -710,9 +698,10 @@
       if (!card) return;
       const skill = E.SKILLS[card.skillId];
       if (!skill) return;
-      if (skill.type === "guard") {
+      // buff 类牌不需要目标，点击即生效
+      if (skill.type === "buff") {
         boardMode = null;
-        report(E.guard(game, card.skillId, uid));
+        report(E.playBuffCard(game, card.skillId, uid));
         return;
       }
       const kind = skill.type === "move" ? "move" : skill.type === "ally" ? "ally" : "attack";
@@ -722,21 +711,6 @@
     }
     if (actionId === "basic-attack") boardMode = boardMode?.key === actionId ? null : { key: actionId, kind: "attack" };
     else if (actionId === "move") boardMode = boardMode?.key === actionId ? null : { key: actionId, kind: "move" };
-    else if (actionId === "guard") {
-      boardMode = null;
-      report(E.guard(game));
-      return;
-    } else {
-      const skill = E.SKILLS[actionId];
-      if (!skill) return;
-      if (skill.type === "guard") {
-        boardMode = null;
-        report(E.guard(game, actionId));
-        return;
-      }
-      const kind = skill.type === "move" ? "move" : skill.type === "ally" ? "ally" : "attack";
-      boardMode = boardMode?.key === actionId ? null : { key: actionId, kind, skillId: actionId };
-    }
     render();
   }
 
@@ -938,22 +912,12 @@
       return;
     }
     if (!target) {
-      toast(boardMode.kind === "ally" ? "请选择队友。" : "请选择有效目标。");
+      toast("请选择有效目标。");
       return;
     }
-    if (boardMode.kind === "ally") {
-      report(E.protectAlly(game, target.id, boardMode.skillId, boardMode.cardUid || null));
-      return;
-    }
-    if (E.canAttackTarget(game, actor, target, boardMode.skillId || null)) {
+    if (E.canAttackTarget(game, actor, target)) {
       const snapshot = JSON.stringify(battle);
-      report(E.performAttack(game, target.id, boardMode.skillId || null, boardMode.cardUid || null), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
-    } else if (boardMode.skillId) {
-      // 招式射程不足时给出具体数字，而不是含糊的「攻击线」
-      const skill = E.SKILLS[boardMode.skillId];
-      const range = E.skillRangeFor(game, actor, boardMode.skillId);
-      const dist = E.distance(actor, target);
-      toast(`「${skill.name}」射程 ${range} 格，${target.name} 距离 ${dist} 格，超出范围。`);
+      report(E.performAttack(game, target.id), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
     } else {
       toast("目标不在兵器的有效攻击线上，或射线被阻挡。");
     }

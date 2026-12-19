@@ -91,7 +91,9 @@ const WEAPONS = {
 
 ---
 
-## 三、添加武学（主动技能）
+## 三、添加牌（基础牌）
+
+牌库固定为 6 张「防御」+ 6 张「重击」。要加一张新牌：
 
 ### 步骤
 
@@ -99,16 +101,23 @@ const WEAPONS = {
 
 ```js
 const SKILLS = {
-  // ...已有武学
-  moon_cut: {
-    name: "月轮斩", short: "月轮", cost: 1, qi: 1,
-    type: "attack",           // attack | area | guard | move | ally
-    damage: 19, range: 2,
-    weapons: ["blade"],       // 适配的兵器 type，"any" 表示通用
-    description: "月下横斩，可追击两格内的目标。",
-    effect: "push",           // 效果标识，决定 applySkillEffect 走哪个分支
+  brace: {
+    name: "防御", short: "防御", cost: 1, qi: 0, type: "buff",
+    weapons: ["any"], description: "凝聚护盾，抵挡 1 点伤害。护盾可叠加，直到被打破。",
+    effect: "shield",
+  },
+  focus_strike: {
+    name: "重击", short: "重击", cost: 1, qi: 0, type: "buff",
+    weapons: ["any"], description: "蓄力一击，下次攻击伤害基数 +1 点。攻击后消耗。",
+    effect: "damageBuff",
   },
 };
+```
+
+然后把新牌加入 `BASE_CARDS`：
+
+```js
+const BASE_CARDS = ["brace", "focus_strike"];
 ```
 
 ### 字段说明
@@ -118,37 +127,32 @@ const SKILLS = {
 | `name` / `short` | 显示名 / 按钮上的短名 |
 | `cost` | 消耗的行动点 |
 | `qi` | 消耗的内力，0 表示不消耗 |
-| `type` | `attack` 单体 / `area` 范围 / `guard` 防御 / `move` 移动 / `ally` 援护 |
-| `damage` | 伤害设计值。**≥20 视为重招**（造成 2 点且吃护甲），<20 为轻招（固定 1 点） |
-| `range` | 射程（`attack`/`area`/`ally` 必填） |
-| `weapons` | 适配的兵器 `type` 数组，`["any"]` 表示通用 |
+| `type` | `buff` 表示状态牌，点击即生效，不需要选目标 |
+| `weapons` | 基础牌应写 `["any"]`，表示适配所有兵器 |
+| `description` | 说明文字 |
 | `effect` | 效果标识，见下表 |
 
 ### effect 与实现
 
 | effect | 行为 | 需要改引擎吗 |
 |---|---|---|
-| `break` | 破除目标 2 点护甲 | 否（已有） |
-| `throw` | 投出兵器，需走回拾取 | 否 |
-| `lunge` | 突进至目标身前 | 否 |
-| `stagger` | 使目标迟滞 | 否 |
-| `push` | 震退目标 | 否 |
-| `sweep` | 击退范围内敌人 | 否 |
-| `volley` | 连发（当前按单体处理） | 否 |
+| `shield` | 护盾 +1，被攻击时优先吸收伤害 | 否（已有） |
+| `damageBuff` | 下次攻击伤害基数 +1，攻击后消耗 | 否（已有） |
 
-**如果需要新效果**，在 `applySkillEffect` 里加一个分支：
+**如果需要新效果**，在 `playBuffCard` 里加一个分支：
 
 ```js
-if (effect === "your_new_effect") {
-  // 施加你的效果
+if (skill.effect === "your_new_effect") {
+  actor.someState += 1;
   return;
 }
 ```
 
-### 之后要做的事
+### 之后还要做
 
-1. **给英雄的招牌招式**（可选）：`HEROES` 的 `skills` 数组加上 `"moon_cut"`
-2. **验证适配**：`node scripts/deep-audit.js` 会检查数据完整性
+1. **牌库副本数**：`CARD_RULES.copiesPerBaseCard`（当前 6），每种基础牌都会生成这么多张
+2. **加图标**：`app.js` 的 `SKILL_ICONS` 表
+3. **验证**：`node scripts/deep-audit.js` 会检查牌库构成与基础牌属性
 
 ---
 
@@ -321,9 +325,11 @@ node --test .\tests\browser.test.js
 | `E.finishDiscard(game)` | 舍弃完成后推进回合 |
 | `E.hasCardInHand(unit, skillId)` | 手牌里是否有某个武学 |
 
-### 招式效果的影响
+### 基础牌与普通攻击
 
-如果新招式的 effect 改变了「打出这张牌」的语义（比如不消耗手牌、或打出后回到手牌而不是弃牌堆），需要在 `performAttack` / `moveUnit` / `guard` / `protectAlly` 里的出牌处理处调整 —— 目前统一是「从手牌移除 → 进入弃牌堆」。
+- 基础牌通过 `playBuffCard(game, skillId, cardUid)` 打出
+- 普通攻击走 `performAttack(game, targetId)`，不消耗手牌
+- 两者都消耗行动点（可打牌数）
 
 ---
 

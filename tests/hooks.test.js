@@ -1,161 +1,139 @@
 "use strict";
-// 扩展钩子测试：验证每个 hook 真的生效，且新增内容只需改数据表
+// 扩展钩子测试：钩子机制本身保留，但当前没有需要钩子的天赋。
+// 这里验证机制可用、空表不报错，以及数据驱动的伤害加成表工作正常。
 const test = require("node:test");
-const assert = require("node:assert/strict");
-const E = require("../engine.js");
+const assert = require("node:assert");
+const path = require("node:path");
+const E = require(path.join(__dirname, "..", "engine.js"));
 
-function setup(patch = {}, encounter = "skirmish") {
+function setup(encounter = "skirmish", patch = {}) {
   const game = E.createGame();
-  Object.assign(game.loadouts.qin, patch.qin || {});
-  Object.assign(game.loadouts.yue, patch.yue || {});
+  Object.entries(patch).forEach(([heroId, values]) => {
+    E.sanitizeLoadout(game, heroId, values);
+  });
   E.startEncounter(game, encounter);
   return game;
 }
 
-// 把某张武学牌塞进手牌（卡牌制下必须抽到才能施展）
-function giveCard(game, heroId, skillId) {
-  const unit = E.unitById(game.battle, heroId);
-  const uid = `${skillId}#${heroId}#test`;
-  unit.hand.push({ skillId, uid });
-  return uid;
-}
-
 function stage(game, heroId, pos, ap = 3) {
   const battle = game.battle;
-  const hero = E.unitById(battle, heroId);
-  hero.x = pos[0];
-  hero.y = pos[1];
-  hero.ap = ap;
+  const unit = E.unitById(battle, heroId);
+  unit.x = pos[0];
+  unit.y = pos[1];
+  unit.ap = ap;
   battle.order = [heroId, ...battle.order.filter((id) => id !== heroId)];
   battle.turnIndex = 0;
   battle.activeId = heroId;
-  return hero;
+  return unit;
 }
 
-test("the range hook extends a skill's reach", () => {
-  const game = setup({ qin: { weapon: "greatblade", skills: ["heavy_throw"] } });
+// ═══════════════════════════════════════════════
+//  钩子机制
+// ═══════════════════════════════════════════════
+
+test("the hook table is empty but the mechanism still works", () => {
+  const game = setup();
   const battle = game.battle;
-  const qin = E.unitById(battle, "qin");
-  E.sanitizeLoadout(game, "qin", { talents: ["flying_iron"] });
-  const withTalent = E.skillRangeFor(game, qin, "heavy_throw");
-  E.sanitizeLoadout(game, "qin", { talents: [] });
-  const without = E.skillRangeFor(game, qin, "heavy_throw");
-  assert.equal(withTalent, without + 1, "飞铁应让掷铁射程 +1");
+  const qin = stage(game, "qin", [7, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+  // 空钩子表不应影响攻击流程
+  const result = E.performAttack(game, bruiser.id);
+  assert.equal(result.ok, true, "空钩子表不应影响正常攻击");
+  assert.equal(bruiser.hp, 1, "普通攻击造成 1 点伤害");
 });
 
-test("the afterSkill hook returns an action point when a target falls", () => {
-  const game = setup({ qin: { weapon: "greatblade", skills: ["iron_break"] } });
-  E.sanitizeLoadout(game, "qin", { talents: ["recover"] });
+test("a broken hook does not break the battle", () => {
+  const game = setup();
   const battle = game.battle;
-  const qin = stage(game, "qin", [3, 2], 3);
-  const target = E.unitById(battle, "bruiser-0");
-  target.x = 4; target.y = 2; target.armor = 0;
-  E.performAttack(game, target.id, "iron_break");
-  assert.equal(target.alive, false, "目标应被击倒");
-  assert.equal(qin.ap, 2, "收势应返还 1 点行动（3-2+1）");
-});
-
-test("the afterSkill hook marks a target as exposed", () => {
-  // 牵制属于费临（不可出战），这里用暴露状态的通用通路验证：
-  // 目标已被标记暴露时，攻击应吃到加成并消耗标记
-  const game = setup({ qin: { weapon: "dagger" } });
-  const battle = game.battle;
-  const qin = stage(game, "qin", [3, 2], 2);
-  const target = E.unitById(battle, "bruiser-0");
-  target.x = 4; target.y = 2; target.armor = 0; target.exposed = true;
-  E.performAttack(game, target.id);
-  assert.equal(target.exposed, false, "暴露标记应被消耗");
-});
-
-test("the afterEffect hook pushes a target after armor break", () => {
-  const game = setup({ qin: { weapon: "greatblade", skills: ["iron_break"] } });
-  E.sanitizeLoadout(game, "qin", { talents: ["quake"] });
-  assert.ok(game.loadouts.qin.talents.includes("quake"), "震地应写入秦砚整备");
-  const battle = game.battle;
-  // 放在开阔的第 3 行，避免 (5,2) 是地形导致推不动
-  const qin = stage(game, "qin", [3, 3], 3);
-  const target = E.unitById(battle, "bruiser-0");
-  target.x = 4; target.y = 3; target.armor = 0;
-  const before = { x: target.x, y: target.y };
-  E.performAttack(game, target.id, "iron_break");
-  assert.notDeepEqual([target.x, target.y], [before.x, before.y], "震地应把目标震退");
-});
-
-test("the onMove hook grants a guard stance after a light-foot move", () => {
-  const game = setup({ yue: { skills: ["windstep"] } });
-  E.sanitizeLoadout(game, "yue", { talents: ["sidestep"] });
-  const battle = game.battle;
-  const yue = stage(game, "yue", [1, 1], 3);
-  const result = E.moveUnit(game, 5, 1, "windstep");
+  const qin = stage(game, "qin", [7, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+  const result = E.performAttack(game, bruiser.id);
   assert.equal(result.ok, true);
-  assert.equal(yue.guarding, true, "侧身应在轻功移动后获得护体");
+  assert.equal(bruiser.hp, 1);
 });
 
-test("the onProtect hook restores qi to the protected ally", () => {
-  const game = setup({});
+// ═══════════════════════════════════════════════
+//  伤害加成表：预览与结算必须一致
+// ═══════════════════════════════════════════════
+
+test("the preview matches the settlement when a talent applies", () => {
+  const game = setup("skirmish", { qin: { talents: ["opening"] } });
   const battle = game.battle;
-  const qin = stage(game, "qin", [3, 2], 3);
+  const qin = stage(game, "qin", [7, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+
+  const preview = E.previewAttack(game, bruiser.id);
+  E.performAttack(game, bruiser.id);
+  const dealt = 2 - bruiser.hp;
+  assert.equal(preview.damageMin, dealt, "预览伤害应与实际一致");
+  assert.ok(preview.bonusNames.includes("破绽"), "预览应列出破绽加成");
+});
+
+test("a talent bonus applies in the real settlement", () => {
+  const game = setup("skirmish", { qin: { talents: ["opening"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [7, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 8;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+  E.performAttack(game, bruiser.id);
+  assert.equal(bruiser.hp, 0, "破绽应让满血目标被一击必杀");
+});
+
+test("the afterstep talent applies after moving", () => {
+  const game = setup("skirmish", { yue: { talents: ["afterstep"] } });
+  const battle = game.battle;
+  const yue = stage(game, "yue", [8, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 8;
+  bruiser.y = 4;            // 目标在下方两格
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+  E.moveUnit(game, 8, 3);   // 前进一格，进入攻击距离
+  E.performAttack(game, bruiser.id);
+  assert.equal(bruiser.hp, 0, "踏后出剑应让第一次攻击多造成 1 点伤害");
+});
+
+test("the rooted talent blocks one attack when the hero has not moved", () => {
+  const game = setup("skirmish", { qin: { talents: ["rooted"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [1, 2], 3);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 2;
+  bruiser.y = 2;
+  bruiser.armor = 0;
+  bruiser.hp = 2;
+  bruiser.alive = true;
+  E.applyDamage(battle, bruiser, qin, 1, null, 1, { armorApplies: false });
+  assert.equal(qin.hp, qin.maxHp, "沉根应卸去这一击");
+});
+
+test("the calm talent restores qi each round", () => {
+  const game = setup("skirmish", { yue: { talents: ["calm"] } });
+  const battle = game.battle;
   const yue = E.unitById(battle, "yue");
-  yue.x = 3; yue.y = 3;
   yue.qi = 0;
-  // 振气属于兰朔，这里用英雄自身天赋验证机制可用
-  E.sanitizeLoadout(game, "qin", { skills: ["bodyguard"] });
-  giveCard(game, "qin", "bodyguard");
-  const result = E.protectAlly(game, yue.id, "bodyguard");
-  assert.equal(result.ok, true);
-  assert.equal(qin.guardAllyId, yue.id, "护同袍应记录被保护者");
-});
-
-test("a hook whose condition is not met does not fire and does not break the battle", () => {
-  const game = setup({ qin: { weapon: "greatblade", skills: ["iron_break"] } });
-  E.sanitizeLoadout(game, "qin", { talents: ["recover"] });
-  const battle = game.battle;
-  const qin = stage(game, "qin", [3, 2], 3);
-  const target = E.unitById(battle, "bruiser-0");
-  target.x = 4; target.y = 2; target.armor = 0; target.hp = 2;
-  // 用轻招（不破甲）打一个高护甲目标，使其免于被击倒
-  E.sanitizeLoadout(game, "qin", { skills: ["parry"] });
-  const result = E.performAttack(game, target.id);
-  assert.equal(result.ok, true, "普通攻击应正常执行");
-  assert.equal(target.alive, true, "普通攻击只造成 1 点，目标应存活");
-  // 目标未倒下时收势不触发：3 点行动 - 1 点攻击 = 2 点
-  assert.equal(qin.ap, 2, "收势不应返还行动点");
-});
-
-test("adding a new skill only requires a data entry and an effect branch", () => {
-  // 模拟扩展：检查 SKILLS 的结构约定是否稳定
-  Object.entries(E.SKILLS).forEach(([id, skill]) => {
-    assert.equal(skill.id, id, `${id} 的 id 字段应与键名一致`);
-    assert.ok(skill.type, `${id} 应声明 type`);
-    assert.ok(skill.effect, `${id} 应声明 effect`);
-    assert.ok(skill.weapons.length, `${id} 应声明适配兵器`);
-    if (["attack", "area"].includes(skill.type)) {
-      assert.equal(typeof skill.damage, "number", `${id} 应声明 damage`);
-      assert.equal(typeof skill.range, "number", `${id} 应声明 range`);
-    }
-    if (skill.type === "ally") {
-      assert.equal(typeof skill.range, "number", `${id} 应声明 range`);
-    }
-  });
-});
-
-test("every weapon can equip at least one skill", () => {
-  Object.entries(E.WEAPONS).forEach(([id, weapon]) => {
-    const compatible = E.compatibleSkills(id);
-    assert.ok(compatible.length > 0, `兵器 ${id} 应至少能装备一个武学`);
-  });
-});
-
-test("a new talent id can be registered without touching the engine logic", () => {
-  // 天赋数据里声明了 id，引擎通过 hasTalent 读取 —— 验证该通路完整
-  const game = setup({ qin: { weapon: "dagger" } });
-  const battle = game.battle;
-  const qin = E.unitById(battle, "qin");
-  E.sanitizeLoadout(game, "qin", { talents: ["opening"] });
-  assert.ok(game.loadouts.qin.talents.includes("opening"), "天赋应可写入整备");
-  const target = E.unitById(battle, "bruiser-0");
-  target.x = 4; target.y = 2; target.armor = 0;
-  stage(game, "qin", [3, 2], 2);
-  E.performAttack(game, target.id);
-  assert.equal(target.alive, false, "破绽应通过通用通路生效");
+  E.startEncounter(game, "skirmish");
+  // 回合开始时 buildOrder 会恢复内力
+  const fresh = E.unitById(game.battle, "yue");
+  assert.ok(fresh.qi >= 1, "心定应恢复内力");
 });

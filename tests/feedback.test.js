@@ -103,20 +103,22 @@ test("a blocked attack records a blocked event", () => {
   assert.ok(battle.fxEvents.some((event) => event.type === "blocked"), "格挡应记录 blocked 事件");
 });
 
-test("a heavy skill records a heavy event", () => {
+test("a heavy hit records a heavy event", () => {
   const game = E.createGame();
-  E.sanitizeLoadout(game, "qin", { weapon: "greatblade" });
   E.startEncounter(game, "skirmish");
   const battle = game.battle;
   const qin = E.unitById(battle, "qin");
   const bruiser = E.unitById(battle, "bruiser-0");
-  qin.x = 7; qin.y = 2; qin.ap = 3;
-  bruiser.x = 8; bruiser.y = 2;
-  bruiser.armor = 0;
-  battle.activeId = qin.id;
-  battle.turnIndex = battle.order.indexOf(qin.id);
-  E.performAttack(game, bruiser.id, "iron_break");
-  assert.ok(battle.fxEvents.some((event) => event.type === "heavy"), "重招应记录 heavy 事件");
+  qin.x = 7; qin.y = 2; qin.ap = 2;
+  bruiser.x = 8; bruiser.y = 2; bruiser.armor = 0; bruiser.hp = 2; bruiser.alive = true;
+  battle.order = ["qin", "yue", "bruiser-0", "archer-1"];
+  battle.turnIndex = 0;
+  battle.activeId = "qin";
+  // 重击加成让伤害达到 2 点
+  qin.nextAttackBonus = 1;
+  E.performAttack(game, bruiser.id);
+  const events = E.fxEventsSince(battle, 0);
+  assert.ok(events.some((event) => event.type === "heavy"), "2 点伤害应记录 heavy 事件");
 });
 
 test("the combat screen renders the sound toggle", () => {

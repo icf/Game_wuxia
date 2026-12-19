@@ -50,10 +50,17 @@ Object.entries(E.SKILLS).forEach(([id, skill]) => {
     }
   });
 });
-// 每种兵器至少要有 1 个专属武学 + 通用武学
+// 基础牌必须适配所有兵器（不绑定设计）
+E.BASE_CARDS.forEach((skillId) => {
+  const skill = E.SKILLS[skillId];
+  if (!skill) { report("BUG", "适配", `基础牌 ${skillId} 不存在`); return; }
+  if (!skill.weapons.includes("any")) {
+    report("BUG", "适配", `基础牌 ${skillId} 必须适配所有兵器`);
+  }
+});
 Object.entries(E.WEAPONS).forEach(([id, weapon]) => {
   const dedicated = Object.entries(E.SKILLS).filter(([, s]) => s.weapons.includes(weapon.type));
-  if (!dedicated.length) report("WARN", "适配", `兵器 ${id}(${weapon.type}) 没有任何专属武学`);
+
 });
 
 console.log("\n═══════════ 三、天赋实现一致性 ═══════════");
@@ -180,8 +187,8 @@ if (hardcoded["英雄 ID 直接判断"] > 3) {
 }
 
 console.log("\n═══════════ 七、状态字段一致性 ═══════════");
-const unitFields = ["guarding", "guardAllyId", "staggered", "rooted", "exposed", "blockNextPhysical",
-  "movedThisTurn", "thrownWeapon", "attacksThisTurn", "skillsUsedThisTurn", "qiDartTriggered"];
+const unitFields = ["guarding", "guardAllyId", "staggered", "rooted", "shield", "blockNextPhysical",
+  "movedThisTurn", "thrownWeapon", "attacksThisTurn", "skillsUsedThisTurn", "nextAttackBonus"];
 const unitBlock = src.match(/function makeUnit[\s\S]*?\n  \}/)[0];
 unitFields.forEach((field) => {
   const declared = unitBlock.includes(field);
@@ -216,18 +223,41 @@ E.startEncounter(g4, "skirmish");
 const b4 = g4.battle;
 E.livingUnits(b4, "hero").forEach((h) => { h.hp = 0; h.alive = false; });
 E.livingUnits(b4, "enemy").forEach((e) => { e.hp = 0; e.alive = false; });
+E.endTurn(g4);   // 触发结束判定
 console.log(`  双方全灭时 battle.result = ${b4.result}`);
+if (!b4.result) report("BUG", "结束条件", "双方全灭时战斗没有结果，界面会僵死");
 
-console.log("\n═══════════ 十、招式射程与攻击方式一致性 ═══════════");
-Object.entries(E.SKILLS).forEach(([id, skill]) => {
-  if (skill.type !== "attack" && skill.type !== "area") return;
-  // 招式射程不应超过棋盘合理范围
-  if (skill.range > 9) report("BUG", "射程", `${id} 射程 ${skill.range} 超出棋盘`);
-  if (skill.range < 1) report("BUG", "射程", `${id} 射程 ${skill.range} 无效`);
+console.log("\n═══════════ 十、牌库与状态层 ═══════════");
+// 牌库构成
+const g10 = E.createGame();
+E.startEncounter(g10, "skirmish");
+g10.battle.units.filter((u) => u.team === "hero").forEach((unit) => {
+  const total = unit.deck.length + unit.hand.length + unit.discard.length;
+  const expected = E.BASE_CARDS.length * E.CARD_RULES.copiesPerBaseCard;
+  if (total !== expected) report("BUG", "牌库", `${unit.name} 牌库 ${total} 张，应为 ${expected} 张`);
+  const brace = [...unit.deck, ...unit.hand, ...unit.discard].filter((c) => c.skillId === "brace").length;
+  const focus = [...unit.deck, ...unit.hand, ...unit.discard].filter((c) => c.skillId === "focus_strike").length;
+  if (brace !== E.CARD_RULES.copiesPerBaseCard) report("BUG", "牌库", `${unit.name} 防御牌 ${brace} 张`);
+  if (focus !== E.CARD_RULES.copiesPerBaseCard) report("BUG", "牌库", `${unit.name} 重击牌 ${focus} 张`);
 });
-// 群攻射程 1 是否与「相邻一格」语义一致
-const crescent = E.SKILLS.crescent;
-console.log(`  回雪斩 range=${crescent.range} type=${crescent.type}（范围伤害应覆盖所有相邻敌人）`);
+console.log(`  牌库构成 ✅ 每张基础牌 ${E.CARD_RULES.copiesPerBaseCard} 张，共 ${E.BASE_CARDS.length * E.CARD_RULES.copiesPerBaseCard} 张`);
+
+// 基础牌属性
+E.BASE_CARDS.forEach((id) => {
+  const skill = E.SKILLS[id];
+  if (!skill) { report("BUG", "基础牌", `${id} 未定义`); return; }
+  if (skill.cost !== 1) report("BUG", "基础牌", `${id} 消耗应为 1 点行动点`);
+  if (!["shield", "damageBuff"].includes(skill.effect)) report("BUG", "基础牌", `${id} 效果应为 shield 或 damageBuff`);
+});
+console.log(`  基础牌效果 ✅ 防御=护盾+1，重击=伤害基数+1`);
+
+// 状态字段
+const g11 = E.createGame();
+E.startEncounter(g11, "skirmish");
+const u11 = g11.battle.units.find((u) => u.team === "hero");
+if (u11.shield !== 0) report("BUG", "状态", "护盾初始值应为 0");
+if (u11.nextAttackBonus !== 0) report("BUG", "状态", "重击加成初始值应为 0");
+console.log(`  状态字段 ✅ 护盾与重击加成均已声明且初始为 0`);
 
 console.log("\n═══════════ 汇总 ═══════════");
 const bugs = issues.filter((i) => i.level === "BUG");
