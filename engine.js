@@ -727,6 +727,8 @@
       riposteRound: null, rootGuardRound: null, qiDartTriggered: false,
       // 卡牌系统：抽牌堆 / 手牌 / 弃牌堆
       deck: [], hand: [], discard: [],
+      // 本回合是否已经抽过牌（每个英雄每回合只抽一次）
+      drewThisTurn: false,
       ...extra,
     };
   }
@@ -854,12 +856,18 @@
   // ════════════════════════════════════════════════════════════
 
   // 建立角色的牌堆：每种已装备武学 copiesPerSkill 张
+  // 副本数会按武学种类动态上调，保证牌库总量至少够抽满一手 + 若干回合，
+  // 否则只装备少量武学时，开局抽牌就会把牌库抽干，之后每回合都抽不到牌。
   function buildDeck(battle, heroId) {
     const loadout = battle.gameLoadouts?.[heroId];
     const skills = loadout?.skills?.length ? loadout.skills : [];
+    if (!skills.length) return [];
     const deck = [];
+    // 至少要有这么多张牌：开局手牌 + 每回合抽牌 + 一轮余量
+    const minTotal = CARD_RULES.openingHand + CARD_RULES.drawPerTurn * 2;
+    const copies = Math.max(CARD_RULES.copiesPerSkill, Math.ceil(minTotal / skills.length));
     skills.forEach((skillId) => {
-      for (let i = 0; i < CARD_RULES.copiesPerSkill; i += 1) {
+      for (let i = 0; i < copies; i += 1) {
         deck.push({ skillId, uid: `${skillId}#${heroId}#${i}` });
       }
     });
@@ -884,7 +892,14 @@
       unit.discard = [];
       pushLog(battle, `${unit.name}的牌库见底，弃牌堆洗回。`);
     }
-    if (!unit.deck.length) return null;
+    if (!unit.deck.length) {
+      // 牌库与弃牌堆都空了：说明这套牌已被抽干且从未打出。
+      // 此时重新生成整套牌，保证每回合总能抽到牌（否则英雄会被永久卡死）。
+      const rebuilt = buildDeck(battle, unit.heroId);
+      if (!rebuilt.length) return null;
+      unit.deck = shuffleDeck(battle, rebuilt);
+      pushLog(battle, `${unit.name}的牌已用尽，重新洗了一副新牌。`);
+    }
     const card = unit.deck.shift();
     unit.hand.push(card);
     return card;
@@ -1010,6 +1025,13 @@
     return !!unit && unit.alive && unit.team === "hero" && battle.activeId === unit.id && !battle.result;
   }
 
+  // 舍弃阶段进行中时，角色不得再执行战斗动作。
+  // 否则玩家可以在「选牌舍弃」的同时出招，导致 pendingDiscard.count
+  // 与实际需舍弃数量不一致，界面显示的数字也会对不上。
+  function isDiscarding(game) {
+    return !!game?.pendingDiscard;
+  }
+
   function activeUnit(battle) {
     return battle.activeId ? unitById(battle, battle.activeId) : null;
   }
@@ -1059,6 +1081,30 @@
     return battle.randomSeed / 2147483647;
   }
 
+  // 统一判定战斗是否结束。返回 "victory" / "defeat" / null。
+  // 双方同时全灭时按「防守方存活优先」处理：全部阵亡算失败，
+  // 否则会留下 result 为 null 的僵局，界面既不能继续也不能重试。
+  function evaluateBattleEnd(battle) {
+    if (battle.result) return battle.result;
+    const heroesAlive = livingUnits(battle, "hero").length;
+    const enemiesAlive = livingUnits(battle, "enemy").length;
+    if (!enemiesAlive && !heroesAlive) {
+      battle.result = "defeat";
+      battle.stats.survivors = 0;
+      return battle.result;
+    }
+    if (!enemiesAlive) {
+      battle.result = "victory";
+      battle.stats.survivors = heroesAlive;
+      return battle.result;
+    }
+    if (!heroesAlive) {
+      battle.result = "defeat";
+      return battle.result;
+    }
+    return null;
+  }
+
   function removeUnitIfDown(battle, unit) {
     if (unit.hp > 0) return false;
     unit.hp = 0;
@@ -1066,12 +1112,7 @@
     unit.ap = 0;
     battle.deathEvents.push({ unitId: unit.id, x: unit.x, y: unit.y });
     pushLog(battle, `${unit.name}倒下了。`);
-    if (unit.team === "enemy" && !livingUnits(battle, "enemy").length) {
-      battle.result = "victory";
-      battle.stats.survivors = livingUnits(battle, "hero").length;
-    } else if (unit.team === "hero" && !livingUnits(battle, "hero").length) {
-      battle.result = "defeat";
-    }
+    evaluateBattleEnd(battle);
     return true;
   }
 
@@ -1288,6 +1329,7 @@
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
     // 兵器落地时优先提示，因为这与选择哪个目标无关
     if (actor.thrownWeapon && !skillId) return { ok: false, message: "兵器尚未拾回，无法普通攻击。" };
     const target = unitById(battle, targetId);
@@ -1396,6 +1438,7 @@
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
     if (actor.rooted) return { ok: false, message: "被缠绕，本回合无法移动。" };
     const skill = skillId ? SKILLS[skillId] : null;
     if (skillId && (!skillAllowed(game, actor, skillId) || skill.effect !== "move")) return { ok: false, message: "移动招式无效。" };
@@ -1444,6 +1487,7 @@
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
+    if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
     if (skillId && (!skillAllowed(game, actor, skillId) || SKILLS[skillId].effect !== "guard")) return { ok: false, message: "招式无效。" };
     const cost = skillId ? SKILLS[skillId].cost : 1;
     if (actor.ap < cost) return { ok: false, message: "行动点不足。" };
@@ -1466,6 +1510,7 @@
     const ally = unitById(battle, allyId);
     const skill = SKILLS[skillId];
     if (!canAct(battle, actor) || !skillAllowed(game, actor, skillId) || skill?.type !== "ally") return { ok: false, message: "招式无效。" };
+    if (isDiscarding(game)) return { ok: false, message: "请先完成手牌舍弃。" };
     if (!ally || ally.team !== "hero" || ally.id === actor.id || !ally.alive || distance(actor, ally) > (skill.range || 3)) return { ok: false, message: `选择 ${skill.range || 3} 格内的一名队友。` };
     if (actor.ap < skill.cost) return { ok: false, message: "行动点不足。" };
     actor.ap -= skill.cost;
@@ -1484,6 +1529,23 @@
     return finishActionIfNeeded(game);
   }
 
+  // 手牌超限时进入舍弃阶段。返回 true 表示需要玩家先舍弃，回合尚未推进。
+  // 结束回合与「行动点耗尽自动推进」两条路径都必须走这里，否则玩家可以
+  // 靠打光行动点绕过舍弃界面，让手牌无限累积。
+  function beginDiscardIfNeeded(game, actor) {
+    if (!actor || actor.team !== "hero" || !actor.hand) return false;
+    if (!handOverLimit(actor)) return false;
+    game.pendingDiscard = {
+      unitId: actor.id,
+      // 只记录身份，不缓存数量：舍弃期间数量必须实时计算，
+      // 否则界面显示的数字会与实际需要舍弃的张数对不上。
+      count: discardCount(actor),
+      overflow: actor.hand.length - CARD_RULES.handLimit,
+    };
+    pushLog(game.battle, `${actor.name}手牌过多（${actor.hand.length} 张），需舍弃 ${discardCount(actor)} 张。`);
+    return true;
+  }
+
   function finishActionIfNeeded(game) {
     const battle = game.battle;
     if (!battle.result) {
@@ -1493,7 +1555,9 @@
           actor.rooted = false;
           pushLog(battle, `${actor.name}挣脱了缠绕。`);
         }
-        advanceTurn(game);
+        // 行动点耗尽时同样要先处理手牌超限，再推进回合
+        evaluateBattleEnd(battle);
+        if (!beginDiscardIfNeeded(game, actor)) advanceTurn(game);
       }
     }
     if (battle.result) finalizeBattle(game);
@@ -1525,21 +1589,23 @@
   }
 
   function endTurn(game) {
+    // 任何路径进入结束回合前，先确认战斗是否已经分出胜负。
+    // 否则敌人被清空但没走 removeUnitIfDown 时，会留下 result 为 null 的僵局。
+    if (evaluateBattleEnd(game.battle)) {
+      finalizeBattle(game);
+      return { ok: true, result: game.battle.result };
+    }
     const actor = activeUnit(game.battle);
-    if (!canAct(game.battle, actor)) return { ok: false, message: "当前没有可结束的行动。" };
+    if (!canAct(game.battle, actor)) {
+      return { ok: false, message: "当前没有可结束的行动。" };
+    }
     actor.ap = 0;
     if (actor.rooted) {
       actor.rooted = false;
       pushLog(game.battle, `${actor.name}的缠绕效果结束。`);
     }
     // 手牌超限时先进入舍弃阶段，由玩家选择要丢的牌
-    if (handOverLimit(actor)) {
-      game.pendingDiscard = {
-        unitId: actor.id,
-        count: discardCount(actor),
-        overflow: actor.hand.length - CARD_RULES.handLimit,
-      };
-      pushLog(game.battle, `${actor.name}手牌过多（${actor.hand.length} 张），需舍弃 ${discardCount(actor)} 张。`);
+    if (beginDiscardIfNeeded(game, actor)) {
       return { ok: true, needDiscard: true, discardCount: discardCount(actor) };
     }
     pushLog(game.battle, `${actor.name}结束本回合行动。`);
@@ -1559,6 +1625,7 @@
     }
     game.pendingDiscard = null;
     pushLog(game.battle, `${actor.name}结束本回合行动。`);
+    evaluateBattleEnd(game.battle);
     advanceTurn(game);
     if (game.battle.result) finalizeBattle(game);
     return { ok: true };
@@ -1566,6 +1633,8 @@
 
   function advanceTurn(game) {
     const battle = game.battle;
+    // 回合推进前先确认战斗是否已经分出胜负，避免留下 result 为 null 的僵局
+    evaluateBattleEnd(battle);
     let guardSteps = 0;
     while (!battle.result && guardSteps < battle.units.length * 3) {
       guardSteps += 1;
@@ -1692,6 +1761,7 @@
   }
 
   // 为敌人挑选最佳落脚点：综合距离、朝向、掩体与侧翼
+  // 分数语义：越大越好。排序取最大分。
   function chooseEnemyDestination(battle, enemy, target, options = {}) {
     const profile = enemyProfile(enemy);
     const keepDistance = options.keepDistance ?? profile.keepDistance;
@@ -1705,25 +1775,30 @@
         const rangeDistance = distance({ x, y }, target);
         let score = 0;
         if (keepDistance) {
-          // 远程单位：太近要罚，离得远无所谓，但要能打得到
+          // 远程单位：贴脸要罚，离得远无所谓，但要能打得到
           if (rangeDistance < desired) score -= (desired - rangeDistance) * 14;
           if (hasClearShot(battle, { x, y }, target)) score += 22;
-          else score += 18;
+          else score += 8;
         } else {
-          // 近战单位：理想是刚好贴在攻击距离上
-          score -= Math.abs(rangeDistance - desired) * 12;
+          // 近战单位：理想是刚好贴在攻击距离上。
+          // 太远要罚，而且离目标越近越好 —— 不能用绝对值对称惩罚，
+          // 否则当所有可达格都比理想距离更远时，敌人会往反方向跑。
+          if (rangeDistance > desired) score -= (rangeDistance - desired) * 12;
+          else score += (desired - rangeDistance) * 6;
         }
-        // 走得太远有代价：与到目标的理想距离相比，多走的步数才罚
+        // 绕远路的代价：路径比直线距离多出来的步数才罚
         const direct = distance(enemy, target);
-        if (path.length > direct) score += (path.length - direct) * 2;
-        // 侧翼绕行奖励：避免正面直线接近
-        if (path.length > direct) score -= profile.prefersFlank * (path.length - direct) * 4;
+        const detour = Math.max(0, path.length - direct);
+        score -= detour * 3;
+        // 侧翼倾向：允许绕行，但只是轻微加权，不能盖过逼近目标
+        score += profile.prefersFlank * detour * 2;
         // 掩体价值：能挡住远程射线时加分，谨慎的敌人更看重
         if (isCovered(battle, x, y, target)) score += profile.aggression < 0.5 ? 14 : 4;
         candidates.push({ x, y, path, score });
       }
     }
-    candidates.sort((a, b) => a.score - b.score || a.path.length - b.path.length);
+    // 分数越大越好
+    candidates.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
     return candidates[0] || null;
   }
 
@@ -1737,7 +1812,8 @@
     // 附近有敌人且自己处于劣势时更倾向自保
     const pressure = livingUnits(battle, "hero")
       .filter((hero) => distance(enemy, hero) <= 2).length;
-    return Math.random() < profile.guardsWhenLow * (1 + pressure * 0.3);
+    // 必须用战斗种子驱动的随机数，否则同一场战斗无法复现
+    return roll(battle) < profile.guardsWhenLow * (1 + pressure * 0.3);
   }
 
   function runEnemyTurn(gameOrBattle, enemy) {
@@ -1940,7 +2016,7 @@
     skillRangeFor,
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
     canAct, performAttack, moveUnit, guard, protectAlly, endTurn, previewAttack, attackPreview, canAttackTarget,
-    unitSummary, getUnit, positionKey, inBounds, compatibleSkills, allSkills, fxEventsSince,
+    unitSummary, getUnit, positionKey, inBounds, compatibleSkills, allSkills, fxEventsSince, findPath,
     CARD_RULES, discardCard, finishDiscard, handOverLimit, discardCount, hasCardInHand, playCardFromHand,
     drawCard, drawForTurn, drawOpeningHand, buildDeck,
     skillFitsWeapon, skillFitReason, skillBlockedReason, weaponTypeName,
