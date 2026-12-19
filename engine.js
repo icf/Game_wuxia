@@ -113,7 +113,7 @@
   const HEROES = [
     {
       id: "qin", name: "秦砚", epithet: "重兵器 · 破阵", color: "#d26546",
-      baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["dagger", "crossbow", "greatblade", "ironstaff"],
+      baseSpeed: 5, maxHp: 116, armor: 1, maxQi: 2, weapons: ["greatblade", "ironstaff", "dagger", "crossbow"],
       accessory: "jade", skills: ["iron_break", "heavy_throw", "parry", "windstep"],
       innate: "力大无穷：装备重型兵器时，抵消其速度惩罚。",
       talents: [
@@ -126,7 +126,7 @@
     },
     {
       id: "yue", name: "岳青", epithet: "快剑 · 游击", color: "#77b78e",
-      baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["crossbow", "dagger", "sword", "twinblades"],
+      baseSpeed: 7, maxHp: 92, armor: 0, maxQi: 3, weapons: ["sword", "twinblades", "dagger", "crossbow"],
       accessory: "feather", skills: ["lunge", "crescent", "parry", "windstep"],
       innate: "剑走轻灵：追风刺命中后可贴近目标。",
       talents: [
@@ -140,7 +140,7 @@
     },
     {
       id: "lan", name: "兰朔", epithet: "长棍 · 护阵", color: "#d2a34b",
-      baseSpeed: 5, maxHp: 124, armor: 2, maxQi: 2, weapons: ["staff", "spear"],
+      baseSpeed: 5, maxHp: 124, armor: 2, maxQi: 2, weapons: ["ironstaff", "spear", "staff"],
       accessory: "jade", skills: ["staff_sweep", "bodyguard", "parry", "palm_burst"],
       innate: "守阵之心：相邻队友受到攻击时，伤害 -2。",
       talents: [
@@ -239,10 +239,11 @@
   function freshBuild() {
     const loadouts = {};
     HEROES.forEach((hero) => {
+      // 兵器与武学不再预先绑定：默认兵器取第一件，默认招式取英雄招牌（不论是否合手）
       loadouts[hero.id] = {
         weapon: hero.weapons[0],
         accessory: hero.accessory,
-        skills: [...hero.skills],
+        skills: [...hero.skills].slice(0, 4),
         talents: [],
         combatTalent: null,
       };
@@ -495,11 +496,63 @@
     return range;
   }
 
+  // ════════════════════════════════════════════════════════════
+  //  适配性检查（不绑定）
+  // ════════════════════════════════════════════════════════════
+  //  英雄、武器、武学三者不预先绑定：
+  //    · 任何英雄都可以装备任何兵器
+  //    · 任何武学都可以装在任何人身上
+  //  但武学与兵器有「适配性」——例如剑系武学配重刀就不合手。
+  //  不适配时允许装备，但会明确告知玩家，并且该武学在战斗中不可释放。
+  function weaponTypesFor(weaponId) {
+    return WEAPONS[weaponId]?.type ? [WEAPONS[weaponId].type] : [];
+  }
+
+  // 该武学是否与该兵器适配
+  function skillFitsWeapon(skillId, weaponId) {
+    const skill = SKILLS[skillId];
+    const weapon = WEAPONS[weaponId];
+    if (!skill || !weapon) return false;
+    if (skill.weapons.includes("any")) return true;
+    return skill.weapons.includes(weapon.type);
+  }
+
+  // 适配性说明，用于界面提示玩家为什么这一招不能使
+  function skillFitReason(skillId, weaponId) {
+    const skill = SKILLS[skillId];
+    const weapon = WEAPONS[weaponId];
+    if (!skill || !weapon) return "";
+    // 合手（或通用招式）就没有任何限制
+    if (skillFitsWeapon(skillId, weaponId)) return "";
+    const fits = skill.weapons.map((type) => weaponTypeName(type)).join("、");
+    return `「${skill.name}」属${fits}路兵器，与${weapon.name}不合，战斗中无法施展`;
+  }
+
+  // 兵器类型的中文名，用于提示文案
+  const WEAPON_TYPE_NAMES = {
+    dagger: "匕首",
+    crossbow: "弩箭",
+    heavy: "重兵",
+    staff: "长棍",
+    blade: "剑",
+    darts: "暗器",
+  };
+  function weaponTypeName(type) {
+    return WEAPON_TYPE_NAMES[type] || type;
+  }
+
+  // 与某兵器适配的武学（用于界面推荐，不限制装备）
   function compatibleSkills(weaponId) {
     const weapon = WEAPONS[weaponId];
+    if (!weapon) return [];
     return Object.entries(SKILLS)
       .filter(([, skill]) => skill.weapons.includes("any") || skill.weapons.includes(weapon.type))
       .map(([id]) => id);
+  }
+
+  // 全部武学（不绑定）
+  function allSkills() {
+    return Object.keys(SKILLS);
   }
 
   function sanitizeLoadout(game, heroId, patch) {
@@ -507,18 +560,15 @@
     const current = game.loadouts[heroId];
     if (!hero || !current) return;
     const next = { ...current, ...patch };
-    if (!hero.weapons.includes(next.weapon)) next.weapon = hero.weapons[0];
+    // 兵器不再受英雄限制，只要存在即可
+    if (!WEAPONS[next.weapon]) next.weapon = current.weapon || Object.keys(WEAPONS)[0];
     if (!ACCESSORIES[next.accessory]) next.accessory = "none";
-    const validSkills = compatibleSkills(next.weapon);
+    // 武学不再按兵器过滤：允许装备不合手的招式，但界面会明确提示
     const selected = Array.isArray(next.skills) ? next.skills : [];
     const unique = [];
     selected.forEach((id) => {
-      if (validSkills.includes(id) && !unique.includes(id) && unique.length < 4) unique.push(id);
+      if (SKILLS[id] && !unique.includes(id) && unique.length < 4) unique.push(id);
     });
-    for (const id of validSkills) {
-      if (unique.length === 4) break;
-      if (!unique.includes(id)) unique.push(id);
-    }
     next.skills = unique;
     const talentIds = new Set(hero.talents.map((talent) => talent.id));
     next.talents = Array.isArray(next.talents) ? next.talents.filter((id) => talentIds.has(id)) : [];
@@ -705,8 +755,11 @@
       deathEvents: [],
       stats: { actions: 0, hits: 0, misses: 0, damage: 0, skills: {} },
       firstAttackByHero: {},
-      // 战斗事件流：供表现层消费音效与特效
+      // 战斗事件流：供表现层消费音效与特效。
+      // fxSeq 是单调递增的事件序号，表现层靠它判断哪些事件是新增的，
+      // 避免深拷贝快照里的历史事件被重复播放。
       fxEvents: [],
+      fxSeq: 0,
     };
     buildOrder(battle, true);
     pushLog(battle, `第 1 回合开始。按速度排序，每名角色行动一次。`);
@@ -719,9 +772,17 @@
   }
 
   // 记录表现事件，供界面层播放音效与特效
+  // 每个事件带一个递增的 seq，表现层用它去重，避免深拷贝快照里的历史事件被重播
   function recordFx(battle, event) {
     if (!battle.fxEvents) return;
-    battle.fxEvents.push(event);
+    battle.fxSeq = (battle.fxSeq || 0) + 1;
+    battle.fxEvents.push({ ...event, seq: battle.fxSeq });
+  }
+
+  // 取出 seq 大于 given 的新增事件（不清空，便于多次消费）
+  function fxEventsSince(battle, seq) {
+    if (!battle?.fxEvents) return [];
+    return battle.fxEvents.filter((event) => (event.seq || 0) > seq);
   }
 
   function livingUnits(battle, team) {
@@ -834,7 +895,19 @@
     if (!skill || !unit || unit.team !== "hero") return false;
     const loadout = game.loadouts[unit.heroId];
     if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return false;
-    return loadout.skills.includes(skillId) && (skill.weapons.includes("any") || skill.weapons.includes(WEAPONS[loadout.weapon].type));
+    // 已装备 + 与当前兵器合手
+    return loadout.skills.includes(skillId) && skillFitsWeapon(skillId, loadout.weapon);
+  }
+
+  // 该招式当前无法施展的原因（空字符串表示可以施展）
+  function skillBlockedReason(game, unit, skillId) {
+    const skill = SKILLS[skillId];
+    if (!skill || !unit || unit.team !== "hero") return "招式无效";
+    const loadout = game.loadouts[unit.heroId];
+    if (!loadout.skills.includes(skillId)) return `「${skill.name}」未装备`;
+    if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return "兵器落地未拾回，无法出招";
+    if (!skillFitsWeapon(skillId, loadout.weapon)) return skillFitReason(skillId, loadout.weapon);
+    return "";
   }
 
   function accuracyFor(battle, attacker, target, skillId = null) {
@@ -1087,7 +1160,9 @@
     const target = unitById(battle, targetId);
     if (!target || !target.alive) return { ok: false, message: "请选择有效目标。" };
     const skill = skillId ? SKILLS[skillId] : null;
-    if (skillId && !skillAllowed(game, actor, skillId)) return { ok: false, message: "此招式未装备或不适配当前兵器。" };
+    if (skillId && !skillAllowed(game, actor, skillId)) {
+      return { ok: false, message: skillBlockedReason(game, actor, skillId) || "此招式无法施展。" };
+    }
     if (skill && !["attack", "area"].includes(skill.type)) return { ok: false, message: "这不是攻击招式。" };
     const range = skill ? skillRangeFor(game, actor, skillId) : actor.range;
     const attackPattern = weaponAttackPattern(actor, game.loadouts);
@@ -1622,7 +1697,13 @@
 
   function getSkillOptions(game, heroId) {
     const loadout = game.loadouts[heroId];
-    return compatibleSkills(loadout.weapon).map((id) => ({ id, ...SKILLS[id] }));
+    // 返回全部武学（不按兵器过滤），并标注哪些与当前兵器合手
+    return allSkills().map((id) => ({
+      id,
+      ...SKILLS[id],
+      fits: skillFitsWeapon(id, loadout.weapon),
+      fitReason: skillFitReason(id, loadout.weapon),
+    }));
   }
 
   function previewAttack(game, targetId, skillId = null) {
@@ -1663,6 +1744,7 @@
     skillRangeFor,
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
     canAct, performAttack, moveUnit, guard, protectAlly, endTurn, previewAttack, attackPreview, canAttackTarget,
-    unitSummary, getUnit, positionKey, inBounds, compatibleSkills,
+    unitSummary, getUnit, positionKey, inBounds, compatibleSkills, allSkills, fxEventsSince,
+    skillFitsWeapon, skillFitReason, skillBlockedReason, weaponTypeName,
   };
 });

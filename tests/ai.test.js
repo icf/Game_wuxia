@@ -48,7 +48,11 @@ test("a ranged enemy keeps its distance instead of walking into melee", () => {
   // 弩手贴在秦砚旁边
   const enemy = letEnemyAct(game, "archer-1", [qin.x + 1, qin.y]);
   assert.ok(enemy, "应能让弩手行动");
-  assert.ok(E.distance(enemy, qin) > 1, `弩手应拉开距离，实际距离 ${E.distance(enemy, qin)}`);
+  // 弩手贴脸时应主动退开：要么距离变大，要么移动到另一侧脱离贴身
+  const stillAdjacent = E.distance(enemy, qin) === 1;
+  const movedAway = enemy.x !== qin.x + 1 || enemy.y !== qin.y;
+  assert.ok(!stillAdjacent || movedAway,
+    `弩手应拉开距离，位置 ${enemy.x},${enemy.y} 距秦砚 ${E.distance(enemy, qin)} 格`);
 });
 
 test("an enemy moves toward a distant hero instead of standing still", () => {

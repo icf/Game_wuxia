@@ -126,6 +126,43 @@ extensionChecks.forEach(([label, re, hint]) => {
   if (!ok) report("BUG", "扩展", `缺少 ${label}`);
 });
 
+console.log("\n═══════════ 五之二、不绑定设计检查 ═══════════");
+// 英雄、兵器、武学三者不预先绑定：任何英雄可配任何兵器，任何武学可装任何人
+const heroIds = E.HEROES.map((h) => h.id);
+const weaponIds = Object.keys(E.WEAPONS);
+const skillIds = Object.keys(E.SKILLS);
+let bindViolation = 0;
+heroIds.forEach((heroId) => {
+  const game = E.createGame();
+  weaponIds.forEach((weaponId) => {
+    E.sanitizeLoadout(game, heroId, { weapon: weaponId });
+    if (game.loadouts[heroId].weapon !== weaponId) {
+      bindViolation += 1;
+      report("BUG", "不绑定", `${heroId} 无法装备 ${weaponId}`);
+    }
+  });
+  skillIds.forEach((skillId) => {
+    const g2 = E.createGame();
+    E.sanitizeLoadout(g2, heroId, { skills: [skillId] });
+    if (!g2.loadouts[heroId].skills.includes(skillId)) {
+      bindViolation += 1;
+      report("BUG", "不绑定", `${heroId} 无法装备 ${skillId}`);
+    }
+  });
+});
+console.log(`  绑定违规 ${bindViolation} 处 ${bindViolation === 0 ? "✅ 完全自由搭配" : ""}`);
+// 不适配的武学必须能明确说明原因
+let noReason = 0;
+skillIds.forEach((skillId) => {
+  weaponIds.forEach((weaponId) => {
+    if (E.skillFitsWeapon(skillId, weaponId)) return;
+    const reason = E.skillFitReason(skillId, weaponId);
+    if (!reason || !reason.includes("不合")) noReason += 1;
+  });
+});
+console.log(`  不适配说明 ${noReason === 0 ? "✅ 全部有明确原因" : `❌ ${noReason} 处缺少说明`}`);
+if (noReason) report("BUG", "不绑定", `${noReason} 处不适配缺少说明`);
+
 console.log("\n═══════════ 六、硬编码耦合扫描 ═══════════");
 const hardcoded = {
   "英雄 ID 直接判断": (src.match(/heroId === "(qin|yue|lan|fei)"/g) || []).length,

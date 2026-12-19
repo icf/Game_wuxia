@@ -11,6 +11,9 @@
   let confirmEndTurn = false;
   let enemyPresentationPlaying = false;
   const deathAnimationPlayed = new Set();
+  // 已播放的战斗事件序号，用于去重：深拷贝快照里带着历史事件，
+  // 靠序号判断哪些是新增的，避免回合结束时重复播放伤害动画
+  let lastFxSeq = 0;
 
   const GLYPHS = { qin: "秦", yue: "岳", lan: "费", lan2: "兰", fei: "费" };
 
@@ -70,11 +73,13 @@
     }).join("");
   }
 
+  // 兵器不与英雄绑定 —— 任何英雄可选任何兵器
   function weaponPicker(hero) {
     const loadout = game.loadouts[hero.id];
-    return `<div class="field"><label>兵器</label><select data-weapon-hero="${hero.id}">
-      ${hero.weapons.map((id) => `<option value="${id}" ${loadout.weapon === id ? "selected" : ""}>${escapeHtml(E.WEAPONS[id].name)} · ${weaponRule(E.WEAPONS[id])}</option>`).join("")}
-    </select></div>`;
+    const options = Object.entries(E.WEAPONS)
+      .map(([id, weapon]) => `<option value="${id}" ${loadout.weapon === id ? "selected" : ""}>${escapeHtml(weapon.name)} · ${weaponRule(weapon)}</option>`)
+      .join("");
+    return `<div class="field"><label>兵器</label><select data-weapon-hero="${hero.id}">${options}</select></div>`;
   }
 
   function accessoryPicker(hero) {
@@ -87,18 +92,27 @@
     </select></div>`;
   }
 
+  // 武学不与英雄绑定 —— 任何武学都可装，但不合手时明确标注
   function skillPicker(hero) {
     const loadout = game.loadouts[hero.id];
-    const available = E.getSkillOptions(game, hero.id);
-    const chips = available.map((skill) => {
-      const on = loadout.skills.includes(skill.id);
+    const chips = Object.entries(E.SKILLS).map(([id, skill]) => {
+      const on = loadout.skills.includes(id);
       const full = loadout.skills.length >= 4 && !on;
-      return `<label class="skill-chip ${on ? "on" : ""}" title="${escapeHtml(skill.description)}">
-        <input type="checkbox" data-skill-hero="${hero.id}" value="${skill.id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>
-        <i>${escapeHtml(skill.short || skill.name)}</i><span>${skill.cost}行动${skill.qi ? `·${skill.qi}内力` : ""}</span>
+      const fits = E.skillFitsWeapon(id, loadout.weapon);
+      const reason = fits ? skill.description : E.skillFitReason(id, loadout.weapon);
+      const label = fits ? skill.short || skill.name : `${skill.short || skill.name} ⚠`;
+      return `<label class="skill-chip ${on ? "on" : ""} ${fits ? "" : "mismatch"}" title="${escapeHtml(reason)}">
+        <input type="checkbox" data-skill-hero="${hero.id}" value="${id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>
+        <i>${escapeHtml(label)}</i><span>${skill.cost}行动${skill.qi ? `·${skill.qi}内力` : ""}</span>
       </label>`;
     }).join("");
-    return `<div class="skills-row">${chips}</div>`;
+    const mismatched = loadout.skills
+      .filter((id) => !E.skillFitsWeapon(id, loadout.weapon))
+      .map((id) => E.SKILLS[id].name);
+    const warn = mismatched.length
+      ? `<div class="fit-warning">⚠ ${mismatched.map(escapeHtml).join("、")} 与当前兵器不合，战斗中无法施展</div>`
+      : "";
+    return `<div class="skills-row">${chips}</div>${warn}`;
   }
 
   function talentPicker(hero) {
@@ -307,12 +321,14 @@
     }
     const skill = boardMode?.skillId ? E.SKILLS[boardMode.skillId] : null;
     const weaponPreview = boardMode?.kind === "attack" && !boardMode.skillId ? E.attackPreview(game, actor) : null;
-    const attackRange = boardMode?.kind === "attack" && boardMode.skillId
-      ? (skill ? E.skillRangeFor(game, actor, boardMode.skillId) : actor.range)
-      : 0;
+    const skillRange = skill && actor ? E.skillRangeFor(game, actor, boardMode.skillId) : 0;
+    // 招式模式：把整个射程范围都标出来，让玩家一眼看到「能打多远」
+    const isSkillMode = boardMode?.kind === "attack" && !!skill && skillRange > 0;
+    const skillArea = isSkillMode ? cellsInRange(actor, skillRange) : new Set();
+    // 招式模式用专门的类，避免与普通攻击的 attack-range 混淆
     const rangeCells = weaponPreview
       ? weaponPreview.lineCells
-      : (actor && attackRange > 0 ? cellsInRange(actor, attackRange) : new Set());
+      : (isSkillMode ? skillArea : new Set());
     const targetCells = new Set(boardModeTargets(battle, boardMode, actor));
     const impactCells = new Set([...(weaponPreview?.affectedIds || [])]
       .map((id) => E.unitById(battle, id))
@@ -330,9 +346,26 @@
         const unit = battle.units.find((candidate) => candidate.x === x && candidate.y === y);
         const weapon = battle.units.find((candidate) => candidate.thrownWeapon && candidate.thrownWeapon.x === x && candidate.thrownWeapon.y === y);
         const isFriendlyFire = impactCells.has(key) && unit?.team === actor?.team && !!weaponPreview;
-        const classes = ["tile", terrain ? "terrain" : "", reachable.has(key) ? "reachable" : "", rangeCells.has(key) ? "attack-range" : "", impactCells.has(key) ? "attack-impact" : "", targetCells.has(key) ? "attackable" : "", isFriendlyFire ? "friendly-fire" : "", warning.has(key) ? "warning" : ""].filter(Boolean).join(" ");
+        // 招式模式：射程内但不是目标 → 淡色范围格；是目标 → 醒目可点击格
+        const inSkillArea = skillArea.has(key);
+        const isSkillTarget = inSkillArea && targetCells.has(key);
+        const classes = [
+          "tile",
+          terrain ? "terrain" : "",
+          reachable.has(key) ? "reachable" : "",
+          inSkillArea ? "skill-area" : "",
+          rangeCells.has(key) && !inSkillArea ? "attack-range" : "",
+          impactCells.has(key) ? "attack-impact" : "",
+          targetCells.has(key) ? "attackable" : "",
+          isFriendlyFire ? "friendly-fire" : "",
+          warning.has(key) ? "warning" : "",
+        ].filter(Boolean).join(" ");
         const glyph = weapon ? `<span class="weapons-on-ground" title="落地兵器，走上去拾取">╱</span>` : "";
-        const cellHint = targetCells.has(key) ? "可攻击目标" : impactCells.has(key) ? "攻击会波及" : rangeCells.has(key) ? "攻击范围" : "";
+        const cellHint = isSkillTarget ? "可作为目标"
+          : targetCells.has(key) ? "可攻击目标"
+          : impactCells.has(key) ? "攻击会波及"
+          : inSkillArea ? "招式射程内"
+          : rangeCells.has(key) ? "攻击范围" : "";
         cells += `<button class="${classes}" data-cell-x="${x}" data-cell-y="${y}" aria-label="棋盘 ${x + 1},${y + 1}${cellHint ? `，${cellHint}` : ""}" ${terrain ? "disabled" : ""}>${unit ? renderUnit(unit, battle.activeId) : glyph}</button>`;
       }
     }
@@ -386,6 +419,35 @@
     return parts.join(" · ");
   }
 
+  // 技能按钮的可用性说明：告诉玩家为什么不能放、当前能不能命中
+  function skillAvailability(game, actor, skill) {
+    const loadout = game.loadouts[actor.heroId];
+    // 与兵器不合手 —— 明确告知这是硬性原因
+    if (loadout && !E.skillFitsWeapon(skill.id, loadout.weapon)) {
+      return { ok: false, reason: E.skillFitReason(skill.id, loadout.weapon) };
+    }
+    if (actor.ap < skill.cost) return { ok: false, reason: `需要 ${skill.cost} 点行动，当前只剩 ${actor.ap} 点` };
+    if (actor.qi < skill.qi) return { ok: false, reason: `需要 ${skill.qi} 点内力，当前只剩 ${actor.qi} 点` };
+    if (actor.thrownWeapon && skill.type === "attack") return { ok: false, reason: "兵器落地未拾回，无法出招" };
+    if (skill.type === "attack" || skill.type === "area") {
+      const range = E.skillRangeFor(game, actor, skill.id);
+      const targets = E.livingUnits(game.battle, "enemy").filter((unit) => E.distance(actor, unit) <= range);
+      if (!targets.length) {
+        return {
+          ok: true,
+          warning: `射程 ${range} 格内暂无敌人`,
+          hint: `${skill.name}：${skill.description}（当前射程 ${range} 格内没有敌人，仍可选择落点）`,
+        };
+      }
+      return {
+        ok: true,
+        warning: `可命中 ${targets.length} 个目标`,
+        hint: `${skill.name}：${skill.description}（射程 ${range} 格，当前可命中 ${targets.map((t) => t.name).join("、")}）`,
+      };
+    }
+    return { ok: true, hint: `${skill.name}：${skill.description}` };
+  }
+
   function actionPanel(actor) {
     const hero = activeHeroCharacter(actor);
     // 敌方行动动画期间当前行动者可能不是英雄，此时没有整备信息
@@ -396,9 +458,10 @@
     ] : [];
     const skills = loadout ? loadout.skills.map((id) => E.SKILLS[id]).filter(Boolean) : [];
     const skillButtons = skills.map((skill) => {
-      const affordable = actor.ap >= skill.cost && actor.qi >= skill.qi;
-      const hint = `${skill.name}：${skill.description}`;
-      return actionButton(skill.id, SKILL_ICONS[skill.id] || "式", skill.name, skillCostLabel(skill), { kind: "attack", skillId: skill.id }, !affordable, hint);
+      const status = skillAvailability(game, actor, skill);
+      const label = status.ok && status.warning ? `${skillCostLabel(skill)} · ${status.warning}` : skillCostLabel(skill);
+      return actionButton(skill.id, SKILL_ICONS[skill.id] || "式", skill.name, label,
+        { kind: "attack", skillId: skill.id }, !status.ok, status.reason ? `${status.reason}。${skill.description}` : status.hint);
     });
     if (!loadout) {
       return `${hero ? heroActivePanel(actor) : ""}
@@ -440,7 +503,12 @@
       const range = E.skillRangeFor(game, actor, boardMode.skillId);
       const damage = skill.damage ? (skill.damage >= 20 ? "重招 2 点伤害" : "轻招 1 点伤害") : "";
       const extra = skill.type === "area" ? "命中范围内所有敌人。" : "";
-      return `${escapeHtml(skill.name)} · ${escapeHtml(skill.description)} ${damage} · 射程 ${range} 格。${extra}`;
+      // 明确告诉玩家当前射程内有没有敌人
+      const inRange = E.livingUnits(game.battle, "enemy").filter((unit) => E.distance(actor, unit) <= range);
+      const targetHint = inRange.length
+        ? `射程 ${range} 格内可命中 <b>${inRange.map((u) => escapeHtml(u.name)).join("、")}</b>。`
+        : `射程 ${range} 格内暂无敌人（蓝灰色格为作用范围）。`;
+      return `${escapeHtml(skill.name)} · ${escapeHtml(skill.description)} ${damage}。${targetHint}${extra}`;
     }
     if (boardMode.kind === "attack" && !boardMode.skillId) {
       const talent = loadout.combatTalent;
@@ -685,7 +753,8 @@
       undoStack = [];
     }
     // 取出一轮的表现事件，用于音效与特效
-    const fxEvents = game.battle?.fxEvents?.splice(0) || [];
+    const fxEvents = E.fxEventsSince(game.battle, lastFxSeq);
+    fxEvents.forEach((event) => { lastFxSeq = Math.max(lastFxSeq, event.seq || 0); });
     const events = game.presentationEvents?.splice(0) || [];
     if (events.length) {
       playEnemyPresentation(events, animation, fxEvents);
@@ -738,8 +807,9 @@
         ? document.querySelector(`.sprite[data-unit="${event.unitId}"]`)?.closest(".unit")
         : null;
       const previousPosition = previousUnit?.getBoundingClientRect();
-      // 该步骤产生的新表现事件
-      const stepFx = event.state.fxEvents?.splice(0) || [];
+      // 该步骤产生的新表现事件（按序号去重，避免重播历史动画）
+      const stepFx = E.fxEventsSince(event.state, lastFxSeq);
+      stepFx.forEach((fx) => { lastFxSeq = Math.max(lastFxSeq, fx.seq || 0); });
       game.battle = event.state;
       game.phase = "combat";
       game.outcome = null;
@@ -804,8 +874,15 @@
     if (E.canAttackTarget(game, actor, target, boardMode.skillId || null)) {
       const snapshot = JSON.stringify(battle);
       report(E.performAttack(game, target.id, boardMode.skillId || null), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
+    } else if (boardMode.skillId) {
+      // 招式射程不足时给出具体数字，而不是含糊的「攻击线」
+      const skill = E.SKILLS[boardMode.skillId];
+      const range = E.skillRangeFor(game, actor, boardMode.skillId);
+      const dist = E.distance(actor, target);
+      toast(`「${skill.name}」射程 ${range} 格，${target.name} 距离 ${dist} 格，超出范围。`);
+    } else {
+      toast("目标不在兵器的有效攻击线上，或射线被阻挡。");
     }
-    else toast("目标不在兵器的有效攻击线上，或射线被阻挡。");
   }
 
   function bindBattleEvents() {
@@ -871,6 +948,16 @@
     const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
     if (!button || enemyPresentationPlaying) return;
     event.preventDefault();
+    // 不可用的招式也要给出原因，而不是静默无反应
+    if (button.disabled) {
+      const actor = E.activeUnit(game.battle);
+      const skill = E.SKILLS[button.dataset.action];
+      if (actor && skill) {
+        const status = skillAvailability(game, actor, skill);
+        toast(status.reason || `「${skill.name}」当前不可用`);
+      }
+      return;
+    }
     chooseMode(button.dataset.action);
   });
 

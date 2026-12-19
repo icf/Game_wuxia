@@ -179,7 +179,8 @@ test("a skill outside its range is rejected", () => {
   assert.ok(result.message.includes("距离"));
 });
 
-test("a skill incompatible with the equipped weapon is rejected", () => {
+test("a skill that does not fit the equipped weapon cannot be used but says why", () => {
+  // 武学与兵器不预先绑定：可以装上，但战斗中无法施展，且必须说明原因
   const game = setup("skirmish", { qin: { weapon: "dagger", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
@@ -187,7 +188,28 @@ test("a skill incompatible with the equipped weapon is rejected", () => {
   bruiser.x = 4; bruiser.y = 2;
   const result = E.performAttack(game, bruiser.id, "iron_break");
   assert.equal(result.ok, false);
-  assert.ok(result.message.includes("未装备"));
+  // 提示要指明是兵器不合手，而不是笼统的「未装备」
+  assert.ok(result.message.includes("不合"), `应说明兵器不合，实际: ${result.message}`);
+  assert.ok(result.message.includes("断岳"), `应指明是哪一招，实际: ${result.message}`);
+});
+
+test("a weapon and a skill may be equipped regardless of the hero", () => {
+  // 任何英雄都能装备任何兵器与武学
+  const game = E.createGame();
+  E.sanitizeLoadout(game, "yue", { weapon: "greatblade", skills: ["iron_break"] });
+  assert.equal(game.loadouts.yue.weapon, "greatblade", "岳青应能装备重刀");
+  assert.ok(game.loadouts.yue.skills.includes("iron_break"), "岳青应能装备断岳");
+  assert.ok(game.loadouts.yue.skills.length <= 4, "招式上限仍为 4");
+});
+
+test("a fitting skill can be used after switching weapons", () => {
+  const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["iron_break"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [3, 2]);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 4; bruiser.y = 2;
+  const result = E.performAttack(game, bruiser.id, "iron_break");
+  assert.equal(result.ok, true, "重刀配断岳应当可以施展");
 });
 
 test("parry guard blocks the next incoming hit", () => {

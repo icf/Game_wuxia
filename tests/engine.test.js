@@ -108,6 +108,8 @@ test("every attack always removes exactly one health", () => {
 
 test("dagger attacks only an adjacent orthogonal enemy", () => {
   const game = setup();
+  // 匕首攻击规则测试，显式装备匕首
+  game.loadouts.qin.weapon = "dagger";
   const battle = game.battle;
   const qin = E.unitById(battle, "qin");
   const target = E.unitById(battle, "bruiser-0");
@@ -311,6 +313,9 @@ test("melee burst can fail without changing normal damage or action cost", () =>
 test("ranged root prevents enemy movement for its next turn", () => {
   const game = setup();
   E.sanitizeLoadout(game, "yue", { combatTalent: "ranged_root" });
+  // 远程缠绕是远程天赋，需要装备弩；改完兵器要重新开战让单位带上新兵器
+  game.loadouts.yue.weapon = "crossbow";
+  E.startEncounter(game, "skirmish");
   const battle = game.battle;
   const yue = E.unitById(battle, "yue");
   const archer = E.unitById(battle, "archer-1");

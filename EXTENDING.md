@@ -6,6 +6,29 @@
 
 ---
 
+## 零、设计基调：不绑定
+
+**英雄、武器、武学三者不预先绑定。**
+
+- 任何英雄都可以装备**任何兵器**
+- 任何武学都可以装在**任何人**身上
+- 但武学与兵器之间有**适配性**（例如剑系武学配重刀就不合手）
+- 不适配时**允许装备**，但会在界面上明确标注 ⚠，且该武学在战斗中无法施展，并给出具体原因
+
+这样玩家可以自由尝试「用匕首放断岳」这类组合，引擎负责把后果说清楚，而不是悄悄替他做决定。
+
+### 相关函数
+
+| 函数 | 作用 |
+|---|---|
+| `E.skillFitsWeapon(skillId, weaponId)` | 该武学与该兵器是否合手 |
+| `E.skillFitReason(skillId, weaponId)` | 不合手时的说明文案，合手时返回空串 |
+| `E.skillBlockedReason(game, unit, skillId)` | 该招式当前无法施展的具体原因 |
+| `E.allSkills()` | 全部武学 id |
+| `E.getSkillOptions(game, heroId)` | 全部武学 + 每项的 `fits` / `fitReason` |
+
+---
+
 ## 一、整体结构
 
 ```
@@ -51,20 +74,20 @@ const WEAPONS = {
 | 字段 | 含义 | 取值 |
 |---|---|---|
 | `name` | 显示名 | 字符串 |
-| `type` | 兵器类型，**武学靠它适配** | 字符串，建议用 `weapons` 数组里已有的类型 |
+| `type` | 兵器类型，**武学靠它适配** | 字符串 |
 | `speed` | 速度修正 | 负数=减速（重兵），正数=加速 |
 | `power` | 攻击力 | 数值 |
 | `range` | 攻击距离 | 数值，`Infinity` 表示无限 |
 | `move` | 移动格数 | 数值 |
 | `attackPattern` | 攻击判定方式 | `adjacent`（相邻一格）/ `line`（直线两格起射）/ `range`（按 range 判定） |
 
-### 之后还要做
+### 之后要做的事
 
-1. **给英雄加这个武器**：`HEROES` 里对应英雄的 `weapons` 数组加上 `"hookblade"`
+1. **给新的 type 加中文名**（用于适配提示文案），在 `WEAPON_TYPE_NAMES` 里补一条
 2. **如果 type 是新类型**：在 `SKILLS` 里给想适配的武学加 `weapons: [..., "hookblade"]`
 3. **如果 attackPattern 是新模式**：在 `attackLine` 与 `attackPreview` 里加分支
 
-> **提示**：现有 `type` 有 `dagger / crossbow / heavy / staff / blade / darts` 六种。新武器优先复用这些 type，这样立刻就能配到已有武学。
+> 复用现有 `type`（`dagger / crossbow / heavy / staff / blade / darts`）能立刻配到已有武学。
 
 ---
 
@@ -122,9 +145,9 @@ if (effect === "your_new_effect") {
 }
 ```
 
-### 之后还要做
+### 之后要做的事
 
-1. **给英雄默认装备**（可选）：`HEROES` 的 `skills` 数组加上 `"moon_cut"`
+1. **给英雄的招牌招式**（可选）：`HEROES` 的 `skills` 数组加上 `"moon_cut"`
 2. **验证适配**：`node scripts/deep-audit.js` 会检查数据完整性
 
 ---
@@ -212,7 +235,7 @@ if (hasTalent(target, "rooted", battle) && !target.movedThisTurn && target.rootG
 }
 ```
 
-### 之后还要做
+### 之后要做的事
 
 1. **更新描述里的数值**：文案必须与实现一致。当前量表下气血只有 2 点，所以「伤害 +1 点」实际意味着一击必杀，别写成「+4」。
 2. **跑审计**：`node scripts/deep-audit.js` 会列出每个天赋的实现位置
@@ -263,7 +286,7 @@ ambush: {
 node scripts/deep-audit.js
 
 # 2. 全量测试
-node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\hooks.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\ui.test.js
+node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\hooks.test.js .\tests\free-loadout.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\ui.test.js .\tests\presentation.test.js
 
 # 3. 浏览器实测
 node --test .\tests\browser.test.js
@@ -275,6 +298,7 @@ node --test .\tests\browser.test.js
 
 ## 七、当前的设计约定
 
+- **不绑定**：英雄、兵器、武学自由搭配；不合手的武学允许装备但无法施展，界面明确标注原因。
 - **量表**：气血 2 点。普通攻击 1 点（无视护甲），重招 2 点（每点护甲抵消 1 点），暴击 2 点（无视护甲）。
 - **破甲优先**：招式效果在伤害**之前**结算，所以断岳能先削护甲再打满 2 点。
 - **护甲只挡重招**：普通攻击与暴击固定命中，护甲是「重招门槛」而非通用减伤。
