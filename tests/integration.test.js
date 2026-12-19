@@ -37,7 +37,7 @@ test("a full battle loop lets a hero equip a weapon and land a skill", () => {
   assert.ok(battle.stats.skills.iron_break, "应记录招式使用次数");
 });
 
-test("breaking armor then striking again lands the killing blow", () => {
+test("breaking armor happens before the damage lands", () => {
   const game = E.createGame();
   E.sanitizeLoadout(game, "qin", { weapon: "greatblade" });
   E.startEncounter(game, "skirmish");
@@ -51,16 +51,10 @@ test("breaking armor then striking again lands the killing blow", () => {
   battle.turnIndex = 0;
   battle.activeId = "qin";
 
-  // 第一招破甲，只打 1 点
+  // 断岳先破甲，护甲归零后重招打满 2 点，目标应被击倒
   E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(bruiser.hp, 1);
-  assert.equal(bruiser.armor, 0);
-
-  // 第二招打满 2 点，敌人倒地
-  qin.ap = 3;
-  battle.activeId = "qin";
-  E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(bruiser.alive, false);
+  assert.equal(bruiser.armor, 0, "护甲应被震裂");
+  assert.equal(bruiser.alive, false, "破甲后重招应直接击倒目标");
   assert.ok(battle.deathEvents.some((event) => event.unitId === bruiser.id));
 });
 

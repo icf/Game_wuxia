@@ -131,22 +131,30 @@ test("heavy skills deal two damage while light skills deal one", () => {
   assert.equal(bruiser.alive, false);
 });
 
-test("heavy skills are reduced by the target armor until it is broken", () => {
+test("breaking armor happens before the damage so the heavy skill lands at full strength", () => {
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   bruiser.armor = 2;
-  // 护甲 2 时重招只打 1 点
+  // 断岳先破甲，护甲归零后重招打满 2 点
   E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(bruiser.hp, 1);
-  assert.equal(bruiser.armor, 0);
-  // 破甲后重招打满 2 点
-  qin.ap = 3;
-  battle.activeId = qin.id;
-  E.performAttack(game, bruiser.id, "iron_break");
-  assert.equal(bruiser.alive, false);
+  assert.equal(bruiser.armor, 0, "护甲应被震裂");
+  assert.equal(bruiser.alive, false, "破甲后重招应打满 2 点并击倒目标");
+});
+
+test("a heavy skill against unbroken armor still lands for one point", () => {
+  // 没有破甲效果的重招，面对高护甲目标只造成 1 点伤害
+  const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["heavy_throw"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [3, 2]);
+  const bruiser = E.unitById(battle, "bruiser-0");
+  bruiser.x = 4; bruiser.y = 2;
+  bruiser.armor = 2;
+  E.performAttack(game, bruiser.id, "heavy_throw");
+  assert.equal(bruiser.hp, 1, "护甲 2 时重招只打 1 点");
+  assert.equal(bruiser.alive, true);
 });
 
 test("a normal attack always removes one health regardless of armor", () => {
@@ -233,4 +241,64 @@ test("a skill spends the declared action points and qi", () => {
   bruiser.x = 4; bruiser.y = 2;
   E.performAttack(game, bruiser.id, "iron_break");
   assert.equal(qin.ap, 1);
+});
+
+test("a talent damage bonus applies in the real settlement, not only in the preview", () => {
+  // 破绽：攻击未受伤的敌人，伤害 +1 点（2 点气血下一击必杀）
+  const game = setup("skirmish", { qin: { weapon: "dagger", talents: ["opening"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [3, 2]);
+  const target = E.unitById(battle, "bruiser-0");
+  target.x = 4;
+  target.y = 2;
+  target.armor = 0;
+  const preview = E.previewAttack(game, target.id);
+  assert.equal(preview.damageMin, 2, "预览应显示加成后的伤害");
+  assert.ok(preview.bonusNames.includes("破绽"));
+  E.performAttack(game, target.id);
+  assert.equal(target.alive, false, "实际结算应同样吃到加成");
+});
+
+test("the staggered-target talent applies to real damage", () => {
+  // 收锋：攻击迟滞目标伤害 +1 点。用剑而非弩，因为弩需要两格以上
+  const game = setup("skirmish", { yue: { weapon: "sword", talents: ["finisher"] } });
+  const battle = game.battle;
+  const yue = stage(game, "yue", [3, 2]);
+  const target = E.unitById(battle, "bruiser-0");
+  target.x = 4;
+  target.y = 2;
+  target.armor = 0;
+  target.staggered = true;
+  const preview = E.previewAttack(game, target.id);
+  assert.ok(preview.bonusNames.includes("收锋"), "预览应包含收锋");
+  E.performAttack(game, target.id);
+  assert.equal(target.alive, false, "收锋应在实际结算中生效");
+});
+
+test("the exposed state adds damage and is consumed afterwards", () => {
+  const game = setup("skirmish", { qin: { weapon: "dagger" } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [3, 2]);
+  const target = E.unitById(battle, "bruiser-0");
+  target.x = 4;
+  target.y = 2;
+  target.armor = 0;
+  target.exposed = true;
+  E.performAttack(game, target.id);
+  assert.equal(target.alive, false, "暴露目标应吃到额外伤害");
+  assert.equal(target.exposed, false, "暴露标记应在造成伤害后被消耗");
+});
+
+test("the damage preview and the real settlement agree", () => {
+  const game = setup("skirmish", { qin: { weapon: "dagger", talents: ["opening"] } });
+  const battle = game.battle;
+  const qin = stage(game, "qin", [3, 2]);
+  const target = E.unitById(battle, "bruiser-0");
+  target.x = 4;
+  target.y = 2;
+  target.armor = 0;
+  const preview = E.previewAttack(game, target.id);
+  E.performAttack(game, target.id);
+  const actual = target.maxHp - target.hp;
+  assert.equal(preview.damageMin, actual, "预览伤害应与实际伤害一致");
 });

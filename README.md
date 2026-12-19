@@ -89,21 +89,25 @@ node .\serve.js
 - `tests/engine.test.js`：核心战斗规则测试。
 - `tests/skills.test.js`：招式效果测试。
 - `tests/ai.test.js`：敌方 AI 行为测试。
+- `tests/hooks.test.js`：扩展钩子测试。
 - `tests/feedback.test.js`：音效与特效测试。
 - `tests/integration.test.js`：整备到战斗的端到端流程测试。
 - `tests/dom.test.js`：界面层渲染与交互测试。
 - `tests/browser.test.js`：真实 Edge 浏览器渲染与交互验证。
 - `tests/ui.test.js`：界面层接线测试。
 - `scripts/audit.js`：检查招式、天赋与界面是否全部接线的审计脚本。
+- `scripts/deep-audit.js`：引擎深度审计（数据完整性、适配矩阵、硬编码耦合、数值自洽）。
+- `EXTENDING.md`：**扩展指南** —— 如何添加天赋、武学、武器与敌人。
 
 运行测试：
 
 ```powershell
-node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\browser.test.js .\tests\ui.test.js
+node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\hooks.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\browser.test.js .\tests\ui.test.js
 ```
 
 运行审计：
 
 ```powershell
 node .\scripts\audit.js
+node .\scripts\deep-audit.js
 ```
