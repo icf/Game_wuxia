@@ -296,6 +296,37 @@ node --test .\tests\browser.test.js
 
 ---
 
+## 六之二、卡牌系统
+
+武学以卡牌形式进入战斗。要加一张新武学卡，除了 `SKILLS` 数据表之外还要确认：
+
+| 事项 | 说明 |
+|---|---|
+| 牌库副本数 | `CARD_RULES.copiesPerSkill`（当前 3），每种已装备武学都会生成这么多张副本 |
+| 开局手牌 | `CARD_RULES.openingHand`（当前 5） |
+| 每回合抽牌 | `CARD_RULES.drawPerTurn`（当前 1） |
+| 手牌上限 | `CARD_RULES.handLimit`（当前 5，只算武学牌） |
+| 招式能否施展 | 必须**在手牌里**才可施展，`skillAllowed` 会检查 |
+
+### 相关函数
+
+| 函数 | 作用 |
+|---|---|
+| `E.buildDeck(battle, heroId)` | 生成该英雄的牌库 |
+| `E.drawCard(battle, unit)` | 抽一张（牌库空时洗回弃牌堆） |
+| `E.drawForTurn(battle, unit)` | 回合开始抽 1 张（同回合只抽一次） |
+| `E.handOverLimit(unit)` | 手牌是否超限 |
+| `E.discardCount(unit)` | 需舍弃几张 |
+| `E.discardCard(game, unit, uid)` | 舍弃指定的一张 |
+| `E.finishDiscard(game)` | 舍弃完成后推进回合 |
+| `E.hasCardInHand(unit, skillId)` | 手牌里是否有某个武学 |
+
+### 招式效果的影响
+
+如果新招式的 effect 改变了「打出这张牌」的语义（比如不消耗手牌、或打出后回到手牌而不是弃牌堆），需要在 `performAttack` / `moveUnit` / `guard` / `protectAlly` 里的出牌处理处调整 —— 目前统一是「从手牌移除 → 进入弃牌堆」。
+
+---
+
 ## 七、当前的设计约定
 
 - **不绑定**：英雄、兵器、武学自由搭配；不合手的武学允许装备但无法施展，界面明确标注原因。
@@ -305,3 +336,4 @@ node --test .\tests\browser.test.js
 - **速度档位**：≤3 速 1 行动点，≤6 速 2 行动点，>6 速 3 行动点。
 - **招式上限**：每名英雄最多装备 4 招，天赋最多 2 项，一级战斗天赋 1 个。
 - **预览与结算共用**：`previewAttack` 和 `applyDamage` 走同一份 `DAMAGE_BONUSES`，不会脱节。
+- **卡牌制**：武学是手牌，开局抽 5 张、每回合抽 1 张、手牌上限 5 张（只算武学牌）。基础牌（移动/攻击）每回合必定在手，不占上限。行动点改为「本回合可打牌数」，由速度决定。敌方不用卡牌。

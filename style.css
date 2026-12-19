@@ -227,6 +227,52 @@ select {
 .action-button { min-height: 43px; padding: 5px; display: grid; grid-template-columns: 24px 1fr; gap: 5px; align-items: center; text-align: left; border: 1px solid var(--line); background: #202722; cursor: pointer; }
 .action-button:hover,.action-button.selected { border-color: var(--gold); background: #302e24; }
 .action-button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* —— 卡牌 —— */
+.card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.hand-row { display: grid; gap: 5px; }
+.hand-row.over { padding: 4px; border: 1px dashed #b4644f; background: #2a1d1a; }
+.hand-empty { padding: 9px; border: 1px dashed #3c4840; color: var(--muted); font-size: 10px; text-align: center; }
+.deck-line { margin-top: 6px; color: #727b71; font-size: 9px; text-align: right; }
+.card {
+  position: relative; min-height: 46px; padding: 5px 7px; display: grid;
+  grid-template-columns: 26px 1fr; gap: 7px; align-items: center; text-align: left;
+  border: 1px solid #4a554c; background: linear-gradient(160deg, #2b332d, #212823);
+  color: var(--text); cursor: pointer;
+}
+.card:hover { border-color: var(--gold); background: linear-gradient(160deg, #353d31, #262d26); }
+.card.selected { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: linear-gradient(160deg, #3d3a28, #2a2920); }
+.card:disabled { opacity: .45; cursor: not-allowed; }
+.card.unplayable { border-color: #6b4a48; background: linear-gradient(160deg, #2e2320, #241d1b); }
+.card.unplayable .card-glyph { color: #d98f7a; }
+.card.unplayable .card-body b { color: #d9a898; }
+.basic-card { border-color: #4f5f52; }
+.basic-card .card-glyph { color: var(--jade); }
+.skill-card .card-glyph { color: var(--gold); }
+.card-glyph {
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border: 1px solid #6b7360; background: #1a201c; font-family: KaiTi, STKaiti, serif; font-size: 13px;
+}
+.card-body { min-width: 0; }
+.card-body b { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-body small { display: block; color: var(--muted); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-tag {
+  position: absolute; right: 5px; bottom: 3px; padding: 0 4px;
+  background: #2b2418; color: #d9b877; font-size: 8px; white-space: nowrap;
+}
+.over-limit { color: #e8a48c; font-weight: 600; }
+
+/* —— 舍弃面板 —— */
+.discard-panel { border: 1px solid #8a5a4a; background: #2a201d; padding: 11px; }
+.discard-panel h3 { color: #e8b4a2; }
+.discard-list { display: grid; gap: 5px; margin-top: 8px; }
+.discard-card {
+  min-height: 42px; padding: 5px 7px; display: grid; grid-template-columns: 26px 1fr; gap: 7px; align-items: center;
+  border: 1px solid #6b4a48; background: #241d1b; color: var(--text); cursor: pointer; text-align: left;
+}
+.discard-card:hover { border-color: #e8b4a2; background: #332520; }
+.discard-card.selected { border-color: #e8b4a2; box-shadow: inset 0 0 0 1px #e8b4a2; }
+.discard-hint { margin: 8px 0 0; color: var(--muted); font-size: 10px; }
 .target-preview { display: grid; gap: 7px; margin-top: 8px; padding: 8px; border: 1px solid #8f794e; background: #302d22; }
 .target-preview b { display: block; color: #f0dca6; font-size: 11px; }
 .target-preview small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; }

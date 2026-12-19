@@ -29,10 +29,27 @@ node .\serve.js
 | 03 | 山道关隘 | 刀疤队正、山匪弩手、寨中护卫 | 护卫会优先保护队友 |
 | 04 | 寨中校场 | 铁面寨主 | 首领会预告范围重击，半血狂化 |
 
-## 规则
+## 卡牌规则
 
-- 速度决定行动顺序和每回合行动点。每人每个大回合行动一次。
-- 移动和攻击各消耗 1 点行动；移动距离和攻击距离由角色兵器决定。
+战斗采用卡牌制，武学即是手牌。
+
+| 项目 | 规则 |
+|---|---|
+| **开局** | 抽 5 张武学牌 |
+| **每回合** | 抽 1 张（不弃，留在手里） |
+| **牌库** | 每种已装备武学 3 张副本；耗尽时弃牌堆洗回 |
+| **手牌上限** | 5 张（只算武学牌） |
+| **回合结束** | 手牌超限，由玩家选择舍弃多余的牌 |
+| **基础牌** | 移动卡与普通攻击卡每回合必定在手，当回合有效，不使用自动丢弃，不占上限 |
+| **可打牌数** | 原行动点改为「本回合可打牌数」，由速度决定（1~3） |
+| **敌方** | 敌人保持原有行动点与 AI，不使用卡牌 |
+
+在手牌里的武学牌才能施展；不在手牌里会明确提示「需要先抽到这张牌」。
+
+## 其他规则
+
+- 速度决定行动顺序和每回合可打牌数。每人每个大回合行动一次。
+- 移动和攻击各消耗 1 点可打牌数；移动距离和攻击距离由角色兵器决定。
 - **普通攻击**固定造成 1 点伤害，无视护甲。
 - **重招**（设计伤害 ≥ 20 的招式，如断岳、掷铁、回雪斩）造成 2 点伤害，但目标每点护甲抵消 1 点。
 - **破甲**与**重击**构成核心循环：先用「断岳」削掉护甲，后续重招才能打满 2 点。
@@ -90,6 +107,7 @@ node .\serve.js
 - `tests/skills.test.js`：招式效果测试。
 - `tests/ai.test.js`：敌方 AI 行为测试。
 - `tests/hooks.test.js`：扩展钩子测试。
+- `tests/cards.test.js`：卡牌系统测试。
 - `tests/feedback.test.js`：音效与特效测试。
 - `tests/integration.test.js`：整备到战斗的端到端流程测试。
 - `tests/dom.test.js`：界面层渲染与交互测试。
@@ -102,7 +120,7 @@ node .\serve.js
 运行测试：
 
 ```powershell
-node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\hooks.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\browser.test.js .\tests\ui.test.js
+node --test .\tests\engine.test.js .\tests\skills.test.js .\tests\ai.test.js .\tests\hooks.test.js .\tests\cards.test.js .\tests\feedback.test.js .\tests\integration.test.js .\tests\dom.test.js .\tests\browser.test.js .\tests\ui.test.js
 ```
 
 运行审计：

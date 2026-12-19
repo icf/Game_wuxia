@@ -237,8 +237,11 @@ test("战斗页渲染出招式按钮与棋盘", { skip: !edgeAvailable && "本�
 
     const probe = `
       var checks = [];
-      checks.push(document.querySelector(".skill-list") ? "OK-skill-panel" : "FAIL-skill-panel");
-      checks.push(document.querySelector('[data-action="lunge"]') ? "OK-skill-button" : "FAIL-skill-button");
+      checks.push(document.querySelector(".hand-row") ? "OK-skill-panel" : "FAIL-skill-panel");
+      var cards = document.querySelectorAll(".hand-row .skill-card");
+      checks.push(cards.length > 0 ? "OK-skill-button" : "FAIL-skill-button");
+      checks.push(document.querySelector(".card-row .basic-card") ? "OK-basic-card" : "FAIL-basic-card");
+      checks.push(document.querySelector(".deck-line") ? "OK-deck-line" : "FAIL-deck-line");
       checks.push(document.querySelector(".battle-board") ? "OK-board" : "FAIL-board");
       checks.push(document.querySelectorAll(".tile").length === 80 ? "OK-tile-count" : "FAIL-tile-count");
       fetch("http://127.0.0.1:${PORT + 1}/result", { method: "POST", body: checks.join(" ") });
@@ -280,8 +283,83 @@ test("战斗页渲染出招式按钮与棋盘", { skip: !edgeAvailable && "本�
     probeServer.close();
     assert.ok(probeResult !== null, "探测脚本应回调结果");
     assert.ok(!probeResult.includes("FAIL"), `探测应全部通过，实际: ${probeResult}`);
-    assert.ok(probeResult.includes("OK-skill-panel"), "应渲染招式面板");
+    assert.ok(probeResult.includes("OK-skill-panel"), "应渲染手牌区");
+    assert.ok(probeResult.includes("OK-basic-card"), "应渲染基础牌区");
+    assert.ok(probeResult.includes("OK-deck-line"), "应显示牌库与弃牌堆数量");
     assert.ok(probeResult.includes("OK-tile-count"), "棋盘应为 80 格");
+  } finally {
+    server.close();
+  }
+});
+
+test("卡牌循环在真实浏览器中成立", { skip: !edgeAvailable && "本机未安装 Edge" }, async () => {
+  const server = await startServer();
+  try {
+    let probeResult = null;
+    const probeServer = http.createServer((req, res) => {
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => { body += chunk; });
+        req.on("end", () => {
+          probeResult = body;
+          res.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("ok");
+        });
+        return;
+      }
+      res.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("ok");
+    });
+    await new Promise((resolve) => probeServer.listen(PORT + 1, "127.0.0.1", resolve));
+
+    const probe = `
+      var checks = [];
+      // 先进入战斗
+      var startBtn = document.getElementById("start-battle");
+      if (startBtn) startBtn.click();
+      var hand = document.querySelectorAll(".hand-row .skill-card");
+      checks.push(hand.length >= 5 ? "OK-opening-hand" : "FAIL-opening-hand(" + hand.length + ")");
+      var limit = document.querySelector(".hand-row") && document.querySelector(".hand-row").previousElementSibling;
+      checks.push(limit && limit.textContent.indexOf("/ 5") >= 0 ? "OK-limit-shown" : "FAIL-limit-shown");
+      checks.push(document.querySelector(".deck-line") ? "OK-deck" : "FAIL-deck");
+      checks.push(document.querySelectorAll(".card-row .basic-card").length === 2 ? "OK-basic-cards" : "FAIL-basic-cards");
+      // 结束回合触发舍弃面板
+      var et = document.getElementById("end-turn"); if (et) et.click();
+      setTimeout(function () {
+        var ce = document.getElementById("confirm-end-turn"); if (ce) ce.click();
+        setTimeout(function () {
+          checks.push(document.querySelector(".discard-panel") ? "OK-discard-panel" : "FAIL-discard-panel");
+          var dc = document.querySelectorAll(".discard-card");
+          checks.push(dc.length > 0 ? "OK-discard-cards" : "FAIL-discard-cards");
+          fetch("http://127.0.0.1:${PORT + 1}/result", { method: "POST", body: checks.join(" ") });
+        }, 400);
+      }, 300);
+    `;
+    const html = pageWithProbe(probe);
+    const htmlServer = http.createServer((req, res) => {
+      const url = req.url.split("?")[0];
+      if (url === "/" || url === "/index.html") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(html);
+        return;
+      }
+      const file = path.join(__dirname, "..", url.slice(1));
+      fs.readFile(file, (err, content) => {
+        if (err) { res.writeHead(404).end("not found"); return; }
+        const ext = path.extname(file);
+        const types = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+        res.writeHead(200, { "Content-Type": types[ext] || "application/octet-stream" }).end(content);
+      });
+    });
+    await new Promise((resolve) => htmlServer.listen(PORT + 2, "127.0.0.1", resolve));
+
+    await runEdge(`http://127.0.0.1:${PORT + 2}/`, path.join(SHOT_DIR, "probe-cards.png"));
+    for (let i = 0; i < 24 && probeResult === null; i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    htmlServer.close();
+    probeServer.close();
+    assert.ok(probeResult !== null, "探测脚本应回调结果");
+    assert.ok(!probeResult.includes("FAIL"), `探测应全部通过，实际: ${probeResult}`);
+    assert.ok(probeResult.includes("OK-opening-hand"), "开局应抽到 5 张以上");
+    assert.ok(probeResult.includes("OK-discard-panel"), "手牌超限应显示舍弃面板");
   } finally {
     server.close();
   }

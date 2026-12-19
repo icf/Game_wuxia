@@ -221,22 +221,21 @@ test("selecting a skill chip updates the loadout", () => {
   assert.ok(summary, "缺少编队摘要");
 });
 
-test("the battle screen shows a button for each equipped skill", () => {
+test("the battle screen shows a hand of skill cards", () => {
   const dom = bootGame();
   const sel = dom.app.querySelectorAll("[data-weapon-hero]")[0];
   sel.value = "greatblade";
   sel.dispatch("change");
   dom.app.querySelector("#start-battle").dispatch("click");
 
-  const skillButtons = dom.app.querySelectorAll(".skill-list .action-button");
-  assert.ok(skillButtons.length > 0, "战斗界面应显示招式按钮");
-  // 招式面板显示当前行动角色的已装备招式
-  const actions = skillButtons.map((b) => b.attrs["data-action"]);
-  assert.ok(actions.includes("parry"), `招式按钮应包含守中，实际: ${actions.join(",")}`);
-  assert.ok(actions.length <= 4, "招式数量不应超过 4");
+  const skillButtons = dom.app.querySelectorAll(".hand-row .skill-card");
+  assert.ok(skillButtons.length > 0, "战斗界面应显示手牌（武学卡）");
+  // 卡牌以 card:<uid> 标识，uid 里含武学名
+  const actions = skillButtons.map((b) => b.dataset.action || "");
+  assert.ok(actions.some((a) => a.includes("parry")), `手牌应包含守中，实际: ${actions.join(",")}`);
 });
 
-test("the skill panel follows the active hero", () => {
+test("the hand shows the active hero's cards", () => {
   const dom = bootGame();
   // 秦砚装备重刀（断岳、掷铁系）
   const sel = dom.app.querySelectorAll("[data-weapon-hero]")[0];
@@ -245,16 +244,21 @@ test("the skill panel follows the active hero", () => {
   dom.app.querySelector("#start-battle").dispatch("click");
 
   // 速度决定行动顺序：岳青先动
-  let actions = dom.app.querySelectorAll(".skill-list .action-button").map((b) => b.attrs["data-action"]);
-  assert.ok(!actions.includes("iron_break"), "岳青不应显示秦砚的招式");
+  let actions = dom.app.querySelectorAll(".hand-row .skill-card").map((b) => b.dataset.action || "");
+  assert.ok(!actions.some((a) => a.includes("iron_break")), "岳青的手牌不应有断岳");
 
-  // 结束岳青回合后轮到秦砚，招式面板应切换
+  // 结束岳青回合：手牌超限会先进入舍弃阶段
   dom.app.querySelector("#end-turn").dispatch("click");
   dom.app.querySelector("#confirm-end-turn").dispatch("click");
+  // 舍弃面板应出现，选一张弃掉后回合才推进
+  const discardCards = dom.app.querySelectorAll(".discard-card");
+  assert.ok(discardCards.length > 0, "手牌超限应显示舍弃面板");
+  discardCards[0].dispatch("click");
+  dom.app.querySelector("#confirm-discard").dispatch("click");
   // 敌方回合有分步动画，等待动画结束后再断言
   return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => {
-    actions = dom.app.querySelectorAll(".skill-list .action-button").map((b) => b.attrs["data-action"]);
-    assert.ok(actions.includes("iron_break"), `秦砚应显示断岳，实际: ${actions.join(",")}`);
+    actions = dom.app.querySelectorAll(".hand-row .skill-card").map((b) => b.dataset.action || "");
+    assert.ok(actions.some((a) => a.includes("iron_break")), `秦砚手牌应有断岳，实际: ${actions.join(",")}`);
   });
 });
 
@@ -266,9 +270,9 @@ test("clicking a skill button enters skill targeting mode", () => {
   dom.app.querySelector("#start-battle").dispatch("click");
 
   // 选中一个需要选目标的招式（追风刺）
-  const skillButton = dom.app.querySelectorAll(".skill-list .action-button")
-    .find((b) => b.attrs["data-action"] === "lunge");
-  assert.ok(skillButton, "应显示追风刺按钮");
+  const skillButton = dom.app.querySelectorAll(".hand-row .skill-card")
+    .find((b) => (b.dataset.action || "").includes("lunge"));
+  assert.ok(skillButton, "应显示追风刺卡牌");
   skillButton.dispatch("click");
 
   const hint = dom.app.querySelector(".toolbar-hint");
@@ -279,12 +283,12 @@ test("clicking a skill button enters skill targeting mode", () => {
 test("a guard skill resolves immediately without needing a target", () => {
   const dom = bootGame();
   dom.app.querySelector("#start-battle").dispatch("click");
-  const guardButton = dom.app.querySelectorAll(".skill-list .action-button")
-    .find((b) => b.attrs["data-action"] === "parry");
-  assert.ok(guardButton, "应显示守中按钮");
+  const guardButton = dom.app.querySelectorAll(".hand-row .skill-card")
+    .find((b) => (b.dataset.action || "").includes("parry"));
+  assert.ok(guardButton, "应显示守中卡牌");
   const apBefore = dom.app.querySelector(".ap-label").textContent;
   guardButton.dispatch("click");
-  // 守中立即生效并消耗 1 点行动，不进入选目标模式
+  // 守中立即生效并消耗可打牌数，不进入选目标模式
   const apAfter = dom.app.querySelector(".ap-label").textContent;
-  assert.notEqual(apAfter, apBefore, `守中应消耗行动点: ${apBefore} → ${apAfter}`);
+  assert.notEqual(apAfter, apBefore, `守中应消耗可打牌数: ${apBefore} → ${apAfter}`);
 });

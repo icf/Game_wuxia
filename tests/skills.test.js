@@ -12,6 +12,13 @@ function setup(encounter = "skirmish", patch = {}) {
 }
 
 // 让指定英雄成为当前行动者，并置于指定位置
+// 确保手牌里有指定武学（卡牌制下必须抽到才能施展），避免依赖随机抽牌
+function ensureCard(game, heroId, skillId) {
+  const unit = E.unitById(game.battle, heroId);
+  if (unit.hand.some((c) => c.skillId === skillId)) return;
+  unit.hand.push({ skillId, uid: `${skillId}#${heroId}#test` });
+}
+
 function stage(game, heroId, pos, ap = 3) {
   const battle = game.battle;
   const hero = E.unitById(battle, heroId);
@@ -61,6 +68,7 @@ test("heavy throw can be completed against a target that survives", () => {
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["heavy_throw"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 1]);
+  ensureCard(game, "qin", "heavy_throw");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4;
   bruiser.y = 1;
@@ -135,6 +143,7 @@ test("breaking armor happens before the damage so the heavy skill lands at full 
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
+  ensureCard(game, "qin", "iron_break");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   bruiser.armor = 2;
@@ -149,6 +158,7 @@ test("a heavy skill against unbroken armor still lands for one point", () => {
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["heavy_throw"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
+  ensureCard(game, "qin", "iron_break");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   bruiser.armor = 2;
@@ -184,6 +194,7 @@ test("a skill that does not fit the equipped weapon cannot be used but says why"
   const game = setup("skirmish", { qin: { weapon: "dagger", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
+  ensureCard(game, "qin", "iron_break");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   const result = E.performAttack(game, bruiser.id, "iron_break");
@@ -206,6 +217,7 @@ test("a fitting skill can be used after switching weapons", () => {
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
+  ensureCard(game, "qin", "iron_break");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   const result = E.performAttack(game, bruiser.id, "iron_break");
@@ -237,6 +249,7 @@ test("bodyguard makes the guardian take the hit instead of the ally", () => {
   const game = setup("skirmish", { qin: { skills: ["bodyguard"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2]);
+  ensureCard(game, "qin", "iron_break");
   const yue = E.unitById(battle, "yue");
   yue.x = 3; yue.y = 3;
   const result = E.protectAlly(game, yue.id, "bodyguard");
@@ -248,6 +261,7 @@ test("windstep moves four cells beyond the normal movement limit", () => {
   const game = setup("skirmish", { qin: { skills: ["windstep"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [1, 1], 3);
+  ensureCard(game, "qin", "iron_break");
   const reachable = E.getReachableCells(battle, qin, 4);
   assert.ok(reachable.some((cell) => cell.x === 5 && cell.y === 1));
   const result = E.moveUnit(game, 5, 1, "windstep");
@@ -259,6 +273,7 @@ test("a skill spends the declared action points and qi", () => {
   const game = setup("skirmish", { qin: { weapon: "greatblade", skills: ["iron_break"] } });
   const battle = game.battle;
   const qin = stage(game, "qin", [3, 2], 3);
+  ensureCard(game, "qin", "iron_break");
   const bruiser = E.unitById(battle, "bruiser-0");
   bruiser.x = 4; bruiser.y = 2;
   E.performAttack(game, bruiser.id, "iron_break");

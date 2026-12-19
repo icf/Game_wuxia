@@ -13,6 +13,21 @@
     { max: Infinity, ap: 3, label: "疾" },
   ];
 
+  // ════════════════════════════════════════════════════════════
+  //  卡牌规则
+  // ════════════════════════════════════════════════════════════
+  //  · 开局抽 5 张武学牌
+  //  · 每个角色回合开始抽 1 张（不弃，留在手里）
+  //  · 手牌上限 5 张（只算武学牌），超出部分由玩家选择舍弃
+  //  · 移动卡与普通攻击卡每回合必定在手，当回合有效，不使用自动丢弃，不占上限
+  //  · 行动点改为「本回合可打牌数」，由速度决定
+  const CARD_RULES = {
+    openingHand: 5,        // 开局手牌数
+    drawPerTurn: 1,        // 每回合抽牌数
+    handLimit: 5,          // 手牌上限（只算武学牌）
+    copiesPerSkill: 3,     // 每种武学的副本数
+  };
+
   const WEAPONS = {
     dagger: { name: "短匕", type: "dagger", speed: 0, power: 12, range: 1, move: 3, attackPattern: "adjacent" },
     crossbow: { name: "轻弩", type: "crossbow", speed: 0, power: 12, range: Infinity, move: 3, attackPattern: "line" },
@@ -710,6 +725,8 @@
       attacksThisTurn: 0, skillsUsedThisTurn: [],
       // 回合内一次性标记：记录在哪个回合触发过，避免重复生效
       riposteRound: null, rootGuardRound: null, qiDartTriggered: false,
+      // 卡牌系统：抽牌堆 / 手牌 / 弃牌堆
+      deck: [], hand: [], discard: [],
       ...extra,
     };
   }
@@ -766,6 +783,18 @@
     return battle;
   }
 
+  // 建立牌堆并抽取开局手牌（必须在 attachLoadouts 之后调用）
+  function setupDecks(game) {
+    const battle = game.battle;
+    battle.units.forEach((unit) => {
+      if (unit.team !== "hero") return;
+      unit.deck = shuffleDeck(battle, buildDeck(battle, unit.heroId));
+      unit.hand = [];
+      unit.discard = [];
+      drawOpeningHand(battle, unit);
+    });
+  }
+
   function pushLog(battle, message) {
     battle.log.unshift(message);
     battle.log = battle.log.slice(0, 16);
@@ -804,6 +833,7 @@
         unit.skillsUsedThisTurn = [];
         unit.guarding = false;
         unit.guardAllyId = null;
+        unit.drewThisTurn = false;
         if (unit.team === "hero") {
           const loadout = battle.gameLoadouts?.[unit.heroId];
           if (loadout) {
@@ -817,6 +847,104 @@
     battle.order = livingUnits(battle).sort((a, b) => b.speed - a.speed || (a.team === b.team ? a.id.localeCompare(b.id) : a.team === "hero" ? -1 : 1)).map((unit) => unit.id);
     battle.turnIndex = 0;
     battle.activeId = battle.order[0] || null;
+  }
+
+  // ════════════════════════════════════════════════════════════
+  //  卡牌系统
+  // ════════════════════════════════════════════════════════════
+
+  // 建立角色的牌堆：每种已装备武学 copiesPerSkill 张
+  function buildDeck(battle, heroId) {
+    const loadout = battle.gameLoadouts?.[heroId];
+    const skills = loadout?.skills?.length ? loadout.skills : [];
+    const deck = [];
+    skills.forEach((skillId) => {
+      for (let i = 0; i < CARD_RULES.copiesPerSkill; i += 1) {
+        deck.push({ skillId, uid: `${skillId}#${heroId}#${i}` });
+      }
+    });
+    return deck;
+  }
+
+  // 洗牌（Fisher-Yates）
+  function shuffleDeck(battle, deck) {
+    const arr = [...deck];
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(roll(battle) * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  // 抽牌：牌库耗尽时把弃牌堆洗回
+  function drawCard(battle, unit) {
+    if (!unit.deck) return null;
+    if (!unit.deck.length && unit.discard.length) {
+      unit.deck = shuffleDeck(battle, unit.discard);
+      unit.discard = [];
+      pushLog(battle, `${unit.name}的牌库见底，弃牌堆洗回。`);
+    }
+    if (!unit.deck.length) return null;
+    const card = unit.deck.shift();
+    unit.hand.push(card);
+    return card;
+  }
+
+  // 回合开始：抽 1 张（同一回合只抽一次）
+  function drawForTurn(battle, unit) {
+    if (unit.drewThisTurn) return null;
+    unit.drewThisTurn = true;
+    const card = drawCard(battle, unit);
+    if (card) {
+      const skill = SKILLS[card.skillId];
+      pushLog(battle, `${unit.name}抽到「${skill?.name || card.skillId}」。`);
+    }
+    return card;
+  }
+
+  // 开局抽 5 张
+  function drawOpeningHand(battle, unit) {
+    for (let i = 0; i < CARD_RULES.openingHand; i += 1) {
+      const card = drawCard(battle, unit);
+      if (!card) break;
+    }
+    pushLog(battle, `${unit.name}开局抽取 ${unit.hand.length} 张武学牌。`);
+  }
+
+  // 手牌是否超限（只算武学牌）
+  function handOverLimit(unit) {
+    return (unit.hand?.length || 0) > CARD_RULES.handLimit;
+  }
+
+  // 需要舍弃的牌数
+  function discardCount(unit) {
+    return Math.max(0, (unit.hand?.length || 0) - CARD_RULES.handLimit);
+  }
+
+  // 玩家舍弃指定的一张手牌
+  function discardCard(game, unit, uid) {
+    if (!unit?.hand) return { ok: false, message: "没有手牌。" };
+    const index = unit.hand.findIndex((card) => card.uid === uid);
+    if (index < 0) return { ok: false, message: "找不到这张手牌。" };
+    const [card] = unit.hand.splice(index, 1);
+    unit.discard.push(card);
+    const skill = SKILLS[card.skillId];
+    pushLog(game.battle, `${unit.name}舍弃了「${skill?.name || card.skillId}」。`);
+    return { ok: true };
+  }
+
+  // 打出某张武学牌：从手牌移除，进入弃牌堆
+  function playCardFromHand(unit, uid) {
+    const index = unit.hand.findIndex((card) => card.uid === uid);
+    if (index < 0) return null;
+    const [card] = unit.hand.splice(index, 1);
+    unit.discard.push(card);
+    return card;
+  }
+
+  // 手牌里是否有某个武学
+  function hasCardInHand(unit, skillId) {
+    return !!unit?.hand?.some((card) => card.skillId === skillId);
   }
 
   function unitLoadout(battle, heroId) {
@@ -835,6 +963,7 @@
     game.phase = "combat";
     game.battle = createBattle(game, encounter);
     attachLoadouts(game.battle, game);
+    setupDecks(game);
     settleToPlayer(game.battle);
     return game.battle;
   }
@@ -895,8 +1024,11 @@
     if (!skill || !unit || unit.team !== "hero") return false;
     const loadout = game.loadouts[unit.heroId];
     if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return false;
-    // 已装备 + 与当前兵器合手
-    return loadout.skills.includes(skillId) && skillFitsWeapon(skillId, loadout.weapon);
+    // 必须已装备、且与当前兵器合手
+    if (!loadout.skills.includes(skillId) || !skillFitsWeapon(skillId, loadout.weapon)) return false;
+    // 卡牌制：还必须在手牌里（敌方可跳过手牌检查）
+    if (unit.team === "hero" && unit.hand && !hasCardInHand(unit, skillId)) return false;
+    return true;
   }
 
   // 该招式当前无法施展的原因（空字符串表示可以施展）
@@ -907,6 +1039,7 @@
     if (!loadout.skills.includes(skillId)) return `「${skill.name}」未装备`;
     if (unit.thrownWeapon && ["iron_break", "heavy_throw"].includes(skillId)) return "兵器落地未拾回，无法出招";
     if (!skillFitsWeapon(skillId, loadout.weapon)) return skillFitReason(skillId, loadout.weapon);
+    if (unit.hand && !hasCardInHand(unit, skillId)) return `「${skill.name}」不在手牌中，需要先抽到这张牌`;
     return "";
   }
 
@@ -1151,7 +1284,7 @@
     return targets;
   }
 
-  function performAttack(game, targetId, skillId = null) {
+  function performAttack(game, targetId, skillId = null, cardUid = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
@@ -1190,6 +1323,13 @@
     if (skillId) {
       actor.skillsUsedThisTurn.push(skillId);
       battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+      // 出牌：从手牌移除并进入弃牌堆（cardUid 精确定位，否则取第一张同名牌）
+      if (actor.team === "hero" && actor.hand) {
+        const card = cardUid
+          ? actor.hand.find((c) => c.uid === cardUid)
+          : actor.hand.find((c) => c.skillId === skillId);
+        if (card) playCardFromHand(actor, card.uid);
+      }
     }
     const combatTalent = actor.team === "hero" ? game.loadouts[actor.heroId].combatTalent : null;
     // 普通攻击才会触发近战暴击与贯穿天赋
@@ -1252,7 +1392,7 @@
     return true;
   }
 
-  function moveUnit(game, x, y, skillId = null) {
+  function moveUnit(game, x, y, skillId = null, cardUid = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
@@ -1274,6 +1414,13 @@
     if (skill) {
       actor.skillsUsedThisTurn.push(skillId);
       battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
+      // 出牌：从手牌移除并进入弃牌堆（cardUid 精确定位，否则取第一张同名牌）
+      if (actor.team === "hero" && actor.hand) {
+        const card = cardUid
+          ? actor.hand.find((c) => c.uid === cardUid)
+          : actor.hand.find((c) => c.skillId === skillId);
+        if (card) playCardFromHand(actor, card.uid);
+      }
     }
     actor.x = x;
     actor.y = y;
@@ -1293,7 +1440,7 @@
     pushLog(battle, `${actor.name}拾回了兵器。`);
   }
 
-  function guard(game, skillId = null) {
+  function guard(game, skillId = null, cardUid = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     if (!canAct(battle, actor)) return { ok: false, message: "当前不是该角色的行动。" };
@@ -1303,11 +1450,17 @@
     actor.ap -= cost;
     actor.guarding = true;
     battle.stats.actions += 1;
+    if (skillId && actor.team === "hero" && actor.hand) {
+      const card = cardUid
+        ? actor.hand.find((c) => c.uid === cardUid)
+        : actor.hand.find((c) => c.skillId === skillId);
+      if (card) playCardFromHand(actor, card.uid);
+    }
     pushLog(battle, `${actor.name}${skillId ? "施展守中，摆出架势" : "稳住身形，进入防御"}。`);
     return finishActionIfNeeded(game);
   }
 
-  function protectAlly(game, allyId, skillId) {
+  function protectAlly(game, allyId, skillId, cardUid = null) {
     const battle = game.battle;
     const actor = activeUnit(battle);
     const ally = unitById(battle, allyId);
@@ -1319,6 +1472,13 @@
     actor.skillsUsedThisTurn.push(skillId);
     battle.stats.skills[skillId] = (battle.stats.skills[skillId] || 0) + 1;
     actor.guardAllyId = ally.id;
+    // 出牌：从手牌移除并进入弃牌堆
+    if (actor.team === "hero" && actor.hand) {
+      const card = cardUid
+        ? actor.hand.find((c) => c.uid === cardUid)
+        : actor.hand.find((c) => c.skillId === skillId);
+      if (card) playCardFromHand(actor, card.uid);
+    }
     runHooks("onProtect", game, actor, { battle, ally });
     pushLog(battle, `${actor.name}准备替${ally.name}承受下一次攻击。`);
     return finishActionIfNeeded(game);
@@ -1372,6 +1532,32 @@
       actor.rooted = false;
       pushLog(game.battle, `${actor.name}的缠绕效果结束。`);
     }
+    // 手牌超限时先进入舍弃阶段，由玩家选择要丢的牌
+    if (handOverLimit(actor)) {
+      game.pendingDiscard = {
+        unitId: actor.id,
+        count: discardCount(actor),
+        overflow: actor.hand.length - CARD_RULES.handLimit,
+      };
+      pushLog(game.battle, `${actor.name}手牌过多（${actor.hand.length} 张），需舍弃 ${discardCount(actor)} 张。`);
+      return { ok: true, needDiscard: true, discardCount: discardCount(actor) };
+    }
+    pushLog(game.battle, `${actor.name}结束本回合行动。`);
+    advanceTurn(game);
+    if (game.battle.result) finalizeBattle(game);
+    return { ok: true };
+  }
+
+  // 舍弃指定数量的手牌后推进回合
+  function finishDiscard(game) {
+    const pending = game.pendingDiscard;
+    if (!pending) return { ok: false, message: "当前没有待舍弃的手牌。" };
+    const actor = unitById(game.battle, pending.unitId);
+    if (!actor) { game.pendingDiscard = null; return { ok: false, message: "角色已不在场。" }; }
+    if (handOverLimit(actor)) {
+      return { ok: false, message: `还需舍弃 ${discardCount(actor)} 张。` };
+    }
+    game.pendingDiscard = null;
     pushLog(game.battle, `${actor.name}结束本回合行动。`);
     advanceTurn(game);
     if (game.battle.result) finalizeBattle(game);
@@ -1393,7 +1579,11 @@
       const unit = unitById(battle, battle.order[battle.turnIndex]);
       if (!unit || !unit.alive) continue;
       battle.activeId = unit.id;
-      if (unit.team === "hero") return;
+      if (unit.team === "hero") {
+        // 英雄回合开始：抽 1 张牌
+        drawForTurn(battle, unit);
+        return;
+      }
       runEnemyTurn(game, unit);
     }
     if (guardSteps >= battle.units.length * 3 && !battle.result) {
@@ -1408,7 +1598,11 @@
     while (battle.activeId && attempts < battle.units.length) {
       attempts += 1;
       const active = unitById(battle, battle.activeId);
-      if (active?.team === "hero" && active.alive) break;
+      if (active?.team === "hero" && active.alive) {
+        // 轮到这个英雄时确保已抽牌
+        drawForTurn(battle, active);
+        break;
+      }
       battle.turnIndex += 1;
       if (battle.turnIndex >= battle.order.length) {
         battle.round += 1;
@@ -1422,6 +1616,8 @@
           runEnemyTurn({ battle, loadouts: battle.gameLoadouts }, next);
           continue;
         }
+        // 英雄回合开始：抽 1 张牌
+        drawForTurn(battle, next);
         break;
       }
     }
@@ -1745,6 +1941,8 @@
     getSkillOptions, getReachableCells, findPath, distance, activeUnit, livingUnits, unitById,
     canAct, performAttack, moveUnit, guard, protectAlly, endTurn, previewAttack, attackPreview, canAttackTarget,
     unitSummary, getUnit, positionKey, inBounds, compatibleSkills, allSkills, fxEventsSince,
+    CARD_RULES, discardCard, finishDiscard, handOverLimit, discardCount, hasCardInHand, playCardFromHand,
+    drawCard, drawForTurn, drawOpeningHand, buildDeck,
     skillFitsWeapon, skillFitReason, skillBlockedReason, weaponTypeName,
   };
 });

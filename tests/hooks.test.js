@@ -12,6 +12,14 @@ function setup(patch = {}, encounter = "skirmish") {
   return game;
 }
 
+// 把某张武学牌塞进手牌（卡牌制下必须抽到才能施展）
+function giveCard(game, heroId, skillId) {
+  const unit = E.unitById(game.battle, heroId);
+  const uid = `${skillId}#${heroId}#test`;
+  unit.hand.push({ skillId, uid });
+  return uid;
+}
+
 function stage(game, heroId, pos, ap = 3) {
   const battle = game.battle;
   const hero = E.unitById(battle, heroId);
@@ -92,6 +100,7 @@ test("the onProtect hook restores qi to the protected ally", () => {
   yue.qi = 0;
   // 振气属于兰朔，这里用英雄自身天赋验证机制可用
   E.sanitizeLoadout(game, "qin", { skills: ["bodyguard"] });
+  giveCard(game, "qin", "bodyguard");
   const result = E.protectAlly(game, yue.id, "bodyguard");
   assert.equal(result.ok, true);
   assert.equal(qin.guardAllyId, yue.id, "护同袍应记录被保护者");

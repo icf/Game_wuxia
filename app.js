@@ -11,6 +11,8 @@
   let confirmEndTurn = false;
   let enemyPresentationPlaying = false;
   const deathAnimationPlayed = new Set();
+  // 待舍弃的手牌 uid（回合结束时玩家选择丢掉哪些牌）
+  let discardSelection = [];
   // 已播放的战斗事件序号，用于去重：深拷贝快照里带着历史事件，
   // 靠序号判断哪些是新增的，避免回合结束时重复播放伤害动画
   let lastFxSeq = 0;
@@ -448,31 +450,85 @@
     return { ok: true, hint: `${skill.name}：${skill.description}` };
   }
 
+  // 卡牌面板：基础卡（移动/攻击）+ 手牌（武学）
   function actionPanel(actor) {
     const hero = activeHeroCharacter(actor);
     // 敌方行动动画期间当前行动者可能不是英雄，此时没有整备信息
     const loadout = actor.heroId ? game.loadouts[actor.heroId] : null;
-    const buttons = loadout ? [
-      actionButton("basic-attack", "⚔", "普通攻击", "1 行动", { kind: "attack" }, actor.ap < 1 || !!actor.thrownWeapon, "点击后选择攻击距离内的敌人"),
-      actionButton("move", "↗", "移动", actor.rooted ? "本回合受缠绕" : `1 行动 · ${actor.move} 格`, { kind: "move" }, actor.ap < 1 || actor.rooted, actor.rooted ? "缠绕期间无法移动" : "选择高亮的可达格"),
-    ] : [];
-    const skills = loadout ? loadout.skills.map((id) => E.SKILLS[id]).filter(Boolean) : [];
-    const skillButtons = skills.map((skill) => {
-      const status = skillAvailability(game, actor, skill);
-      const label = status.ok && status.warning ? `${skillCostLabel(skill)} · ${status.warning}` : skillCostLabel(skill);
-      return actionButton(skill.id, SKILL_ICONS[skill.id] || "式", skill.name, label,
-        { kind: "attack", skillId: skill.id }, !status.ok, status.reason ? `${status.reason}。${skill.description}` : status.hint);
-    });
     if (!loadout) {
       return `${hero ? heroActivePanel(actor) : ""}
         <div class="meter-label"><span>敌方行动</span><span>${escapeHtml(actor.epithet || "")}</span></div>
         <div class="rule-note">${escapeHtml(actor.name)}正在行动……</div>`;
     }
+    // 基础卡：每回合必定在手，不占手牌上限
+    const basicCards = [
+      { id: "move", icon: "↗", name: "移动", sub: actor.rooted ? "本回合受缠绕" : `${actor.move} 格`, kind: "move",
+        disabled: actor.ap < 1 || actor.rooted,
+        hint: actor.rooted ? "缠绕期间无法移动" : "选择高亮的可达格" },
+      { id: "basic-attack", icon: "⚔", name: "普通攻击", sub: "1 牌", kind: "attack",
+        disabled: actor.ap < 1 || !!actor.thrownWeapon,
+        hint: "点击后选择攻击距离内的敌人" },
+    ];
+    const basicMarkup = basicCards.map((card) => {
+      const selected = boardMode?.key === card.id;
+      return `<button type="button" class="card basic-card ${selected ? "selected" : ""}" data-action="${card.id}"
+        aria-pressed="${selected}" ${card.disabled ? "disabled" : ""} title="${escapeHtml(card.hint)}">
+        <span class="card-glyph">${card.icon}</span>
+        <span class="card-body"><b>${escapeHtml(card.name)}</b><small>${escapeHtml(card.sub)}</small></span>
+      </button>`;
+    }).join("");
+
+    // 手牌：武学牌，来自抽牌堆
+    const hand = actor.hand || [];
+    const handLimit = E.CARD_RULES.handLimit;
+    const over = hand.length > handLimit;
+    const handMarkup = hand.length ? hand.map((card) => {
+      const skill = E.SKILLS[card.skillId];
+      if (!skill) return "";
+      const status = skillAvailability(game, actor, skill);
+      const selected = boardMode?.key === card.uid;
+      const playable = status.ok && actor.ap >= skill.cost && actor.qi >= skill.qi;
+      const title = status.reason ? `${status.reason}。${skill.description}` : (status.hint || skill.description);
+      return `<button type="button" class="card skill-card ${selected ? "selected" : ""} ${playable ? "" : "unplayable"}"
+        data-action="card:${card.uid}" aria-pressed="${selected}" title="${escapeHtml(title)}">
+        <span class="card-glyph">${SKILL_ICONS[card.skillId] || "式"}</span>
+        <span class="card-body"><b>${escapeHtml(skill.name)}</b><small>${escapeHtml(skillCostLabel(skill))}</small></span>
+        ${status.warning ? `<span class="card-tag">${escapeHtml(status.warning)}</span>` : ""}
+      </button>`;
+    }).join("") : `<div class="hand-empty">手牌已空，等待抽牌</div>`;
+
     return `${hero ? heroActivePanel(actor) : ""}
-      <div class="meter-label"><span>当前行动</span><span>${escapeHtml(actor.epithet || "")}</span></div>
-      <div class="action-list">${buttons.join("")}</div>
-      ${skillButtons.length ? `<div class="meter-label"><span>招式</span><span>${loadout.skills.length} 招</span></div>
-      <div class="action-list skill-list">${skillButtons.join("")}</div>` : ""}`;
+      <div class="meter-label"><span>基础牌</span><span>每回合必定在手</span></div>
+      <div class="card-row">${basicMarkup}</div>
+      <div class="meter-label"><span>手牌</span><span class="${over ? "over-limit" : ""}">${hand.length} / ${handLimit}${over ? ` · 需舍弃 ${hand.length - handLimit}` : ""}</span></div>
+      <div class="hand-row ${over ? "over" : ""}">${handMarkup}</div>
+      ${actor.deck?.length !== undefined ? `<div class="deck-line">牌库 ${actor.deck.length} · 弃牌 ${actor.discard.length}</div>` : ""}`;
+  }
+
+  // 回合结束时的舍弃面板：手牌超限，由玩家选择丢掉哪些牌
+  function discardPanelMarkup() {
+    const pending = game.pendingDiscard;
+    if (!pending) return "";
+    const actor = E.unitById(game.battle, pending.unitId);
+    if (!actor) return "";
+    const need = E.discardCount(actor);
+    const selected = new Set(discardSelection);
+    const cards = (actor.hand || []).map((card) => {
+      const skill = E.SKILLS[card.skillId];
+      if (!skill) return "";
+      const on = selected.has(card.uid);
+      return `<button type="button" class="discard-card ${on ? "selected" : ""}" data-discard="${card.uid}">
+        <span class="card-glyph">${SKILL_ICONS[card.skillId] || "式"}</span>
+        <span class="card-body"><b>${escapeHtml(skill.name)}</b><small>${escapeHtml(skillCostLabel(skill))}</small></span>
+      </button>`;
+    }).join("");
+    const ready = selected.size >= need;
+    return `<section class="combat-panel discard-panel">
+      <h3>舍弃手牌 · 还需 ${Math.max(0, need - selected.size)} 张</h3>
+      <div class="discard-list">${cards}</div>
+      <button class="primary full" id="confirm-discard" ${ready ? "" : "disabled"} style="margin-top:8px">确认舍弃</button>
+      <p class="discard-hint">手牌上限 ${E.CARD_RULES.handLimit} 张。当前 ${actor.hand.length} 张，需舍弃 ${need} 张。</p>
+    </section>`;
   }
 
   function teamPanel(battle) {
@@ -551,6 +607,7 @@
           <div class="toolbar"><span class="toolbar-hint">操作：${modeLabel} · ${modeHint(actor)}</span><div><button id="cancel-mode" class="secondary" ${boardMode ? "" : "disabled"}>取消</button> <button id="end-turn" class="secondary">结束回合</button></div></div>
         </section>
         <aside class="battle-sidebar">
+          ${discardPanelMarkup()}
           <section class="combat-panel"><h3>当前行动 · ${escapeHtml(actor.name)}</h3>${actionPanel(actor)}</section>
           ${boss ? `<section class="combat-panel"><h3>寨主气血</h3><div class="meter-label"><span>铁面寨主</span><span>${bossUnit.hp} / ${bossUnit.maxHp}</span></div><div class="meter"><i style="width:${Math.max(0, bossUnit.hp / bossUnit.maxHp * 100)}%;background:#dd725b"></i></div><div class="rule-note" style="margin-top:8px">${bossUnit.enraged ? "🔥 寨主已狂化：速度提升，重震范围扩大。" : bossUnit.warning ? "⚠ 红色区域预警中：寨主下次行动将重击。封步钉可打断蓄势。" : bossUnit.recovery > 0 ? "寨主正在收势，是进攻窗口。" : "寨主尚未蓄力。"}</div></section>` : ""}
           <section class="combat-panel"><h3>小队状态</h3><div class="combat-side-team">${teamPanel(battle)}</div></section>
@@ -646,6 +703,23 @@
 
   function chooseMode(actionId) {
     const actor = E.activeUnit(game.battle);
+    // 卡牌：data-action 形如 card:<uid>
+    if (actionId.startsWith("card:")) {
+      const uid = actionId.slice(5);
+      const card = (actor.hand || []).find((c) => c.uid === uid);
+      if (!card) return;
+      const skill = E.SKILLS[card.skillId];
+      if (!skill) return;
+      if (skill.type === "guard") {
+        boardMode = null;
+        report(E.guard(game, card.skillId, uid));
+        return;
+      }
+      const kind = skill.type === "move" ? "move" : skill.type === "ally" ? "ally" : "attack";
+      boardMode = boardMode?.key === uid ? null : { key: uid, kind, skillId: card.skillId, cardUid: uid };
+      render();
+      return;
+    }
     if (actionId === "basic-attack") boardMode = boardMode?.key === actionId ? null : { key: actionId, kind: "attack" };
     else if (actionId === "move") boardMode = boardMode?.key === actionId ? null : { key: actionId, kind: "move" };
     else if (actionId === "guard") {
@@ -860,7 +934,7 @@
       const snapshot = JSON.stringify(battle);
       const unit = document.querySelector(`.sprite[data-unit="${actor.id}"]`)?.closest(".unit");
       const from = unit?.getBoundingClientRect();
-      report(E.moveUnit(game, x, y, boardMode.skillId || null), from ? { type: "move", unitId: actor.id, from } : null, snapshot, actor.id);
+      report(E.moveUnit(game, x, y, boardMode.skillId || null, boardMode.cardUid || null), from ? { type: "move", unitId: actor.id, from } : null, snapshot, actor.id);
       return;
     }
     if (!target) {
@@ -868,12 +942,12 @@
       return;
     }
     if (boardMode.kind === "ally") {
-      report(E.protectAlly(game, target.id, boardMode.skillId));
+      report(E.protectAlly(game, target.id, boardMode.skillId, boardMode.cardUid || null));
       return;
     }
     if (E.canAttackTarget(game, actor, target, boardMode.skillId || null)) {
       const snapshot = JSON.stringify(battle);
-      report(E.performAttack(game, target.id, boardMode.skillId || null), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
+      report(E.performAttack(game, target.id, boardMode.skillId || null, boardMode.cardUid || null), { type: "attack", attackerId: actor.id, targetId: target.id }, snapshot, actor.id);
     } else if (boardMode.skillId) {
       // 招式射程不足时给出具体数字，而不是含糊的「攻击线」
       const skill = E.SKILLS[boardMode.skillId];
@@ -894,7 +968,40 @@
       if (enemyPresentationPlaying) return;
       confirmEndTurn = false;
       undoStack = [];
-      report(E.endTurn(game));
+      const result = E.endTurn(game);
+      // 手牌超限：进入舍弃阶段
+      if (result?.needDiscard) {
+        discardSelection = [];
+        render();
+        return;
+      }
+      report(result);
+    });
+    // 舍弃手牌：点击选中/取消
+    document.querySelectorAll("[data-discard]").forEach((button) => button.addEventListener("click", () => {
+      if (enemyPresentationPlaying) return;
+      const uid = button.dataset.discard;
+      if (discardSelection.includes(uid)) {
+        discardSelection = discardSelection.filter((id) => id !== uid);
+      } else {
+        const actor = E.unitById(game.battle, game.pendingDiscard?.unitId);
+        const need = actor ? E.discardCount(actor) : 0;
+        if (discardSelection.length >= need) {
+          toast(`只需舍弃 ${need} 张，已选够 ${discardSelection.length} 张`);
+          return;
+        }
+        discardSelection.push(uid);
+      }
+      render();
+    }));
+    // 确认舍弃
+    document.getElementById("confirm-discard")?.addEventListener("click", () => {
+      if (enemyPresentationPlaying) return;
+      const actor = E.unitById(game.battle, game.pendingDiscard?.unitId);
+      if (!actor) return;
+      discardSelection.forEach((uid) => E.discardCard(game, actor, uid));
+      discardSelection = [];
+      report(E.finishDiscard(game));
     });
     document.querySelector(".battle-wrap")?.addEventListener("contextmenu", (event) => {
       event.preventDefault();
@@ -951,7 +1058,15 @@
     // 不可用的招式也要给出原因，而不是静默无反应
     if (button.disabled) {
       const actor = E.activeUnit(game.battle);
-      const skill = E.SKILLS[button.dataset.action];
+      const actionId = button.dataset.action;
+      // 卡牌按钮：从 uid 找到对应武学
+      const skill = actionId.startsWith("card:")
+        ? (() => {
+          const uid = actionId.slice(5);
+          const card = (actor?.hand || []).find((c) => c.uid === uid);
+          return card ? E.SKILLS[card.skillId] : null;
+        })()
+        : E.SKILLS[actionId];
       if (actor && skill) {
         const status = skillAvailability(game, actor, skill);
         toast(status.reason || `「${skill.name}」当前不可用`);

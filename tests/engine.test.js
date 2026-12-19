@@ -329,12 +329,23 @@ test("ranged root prevents enemy movement for its next turn", () => {
   battle.turnIndex = 0;
   battle.activeId = yue.id;
 
+  // 卡牌制：远程缠绕是通用战斗天赋，但需用远程攻击触发 —— 岳青此时用轻弩
   assert.equal(E.performAttack(game, archer.id).ok, true);
   assert.equal(archer.rooted, true);
   assert.equal(yue.ap, 2);
   assert.deepEqual(E.getReachableCells(battle, archer, archer.move), []);
   assert.equal(E.moveUnit(game, 3, 2).ok, true);
-  E.endTurn(game);
+  // 卡牌制：结束回合时手牌可能超限，需先舍弃才能推进回合
+  const endResult = E.endTurn(game);
+  if (endResult.needDiscard) {
+    const pending = game.pendingDiscard;
+    const holder = E.unitById(battle, pending.unitId);
+    // 舍弃到满足上限
+    while (E.discardCount(holder) > 0) {
+      E.discardCard(game, holder, holder.hand[holder.hand.length - 1].uid);
+    }
+    E.finishDiscard(game);
+  }
   assert.deepEqual([archer.x, archer.y], [2, 4]);
   assert.equal(archer.rooted, false);
   assert.ok(battle.log.some((entry) => entry.includes("缠绕，无法移动")));
